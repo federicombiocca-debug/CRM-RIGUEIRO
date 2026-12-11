@@ -1,0 +1,336 @@
+'use client';
+
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { Copy, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import LabelChip from './LabelChip';
+import { formatPhone } from '@/lib/phone';
+import { dateTime, relativeDay } from '@/lib/format';
+import {
+  addNote,
+  createLabel,
+  deleteContact,
+  deleteNote,
+  fetchContact,
+  fetchContactLabelIds,
+  fetchNotes,
+  setContactLabel,
+  updateContact,
+} from '@/lib/data';
+import { STATUSES, STATUS_LABEL, type Contact, type ContactStatus, type Label, type Note } from '@/lib/types';
+
+export interface WriteTarget {
+  id: string;
+  phone: string;
+  display_name: string;
+}
+
+interface Props {
+  contactId: string;
+  labels: Label[];
+  onClose: () => void;
+  onChanged: (id: string) => void;
+  onDeleted: (id: string) => void;
+  onLabelCreated: (label: Label) => void;
+  onWrite: (target: WriteTarget) => void;
+}
+
+export default function ContactPanel({ contactId, labels, onClose, onChanged, onDeleted, onLabelCreated, onWrite }: Props) {
+  const [contact, setContact] = useState<Contact | null>(null);
+  const [labelIds, setLabelIds] = useState<string[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [nameDraft, setNameDraft] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
+  const [newLabel, setNewLabel] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    Promise.all([fetchContact(contactId), fetchContactLabelIds(contactId), fetchNotes(contactId)])
+      .then(([c, ids, n]) => {
+        if (cancelled) return;
+        setContact(c);
+        setLabelIds(ids);
+        setNotes(n);
+        setNameDraft(c.name ?? '');
+      })
+      .catch((e: Error) => !cancelled && setError(e.message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [contactId]);
+
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveName() {
+    if (!contact) return;
+    const next = nameDraft.trim();
+    if (next === (contact.name ?? '')) return;
+    await run(async () => {
+      await updateContact(contact.id, { name: next || null });
+      setContact({ ...contact, name: next || null });
+      onChanged(contact.id);
+    });
+  }
+
+  async function changeStatus(status: ContactStatus) {
+    if (!contact || status === contact.status) return;
+    await run(async () => {
+      await updateContact(contact.id, { status });
+      setContact({ ...contact, status });
+      onChanged(contact.id);
+    });
+  }
+
+  async function toggleLabel(id: string) {
+    if (!contact) return;
+    const on = !labelIds.includes(id);
+    setLabelIds((prev) => (on ? [...prev, id] : prev.filter((x) => x !== id)));
+    await run(async () => {
+      try {
+        await setContactLabel(contact.id, id, on);
+        onChanged(contact.id);
+      } catch (e) {
+        setLabelIds((prev) => (on ? prev.filter((x) => x !== id) : [...prev, id]));
+        throw e;
+      }
+    });
+  }
+
+  async function addNewLabel() {
+    if (!contact || !newLabel.trim()) return;
+    await run(async () => {
+      const existing = labels.find((l) => l.name.toLowerCase() === newLabel.trim().replace(/^#/, '').toLowerCase());
+      const label = existing ?? (await createLabel(newLabel));
+      if (!existing) onLabelCreated(label);
+      if (!labelIds.includes(label.id)) {
+        await setContactLabel(contact.id, label.id, true);
+        setLabelIds((prev) => [...prev, label.id]);
+        onChanged(contact.id);
+      }
+      setNewLabel('');
+    });
+  }
+
+  async function saveNote() {
+    if (!contact || !noteDraft.trim()) return;
+    await run(async () => {
+      const n = await addNote(contact.id, noteDraft);
+      setNotes((prev) => [n, ...prev]);
+      setNoteDraft('');
+    });
+  }
+
+  async function removeNote(id: string) {
+    await run(async () => {
+      await deleteNote(id);
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+    });
+  }
+
+  async function removeContact() {
+    if (!contact) return;
+    if (!window.confirm('¿Eliminar este contacto y sus notas? No se puede deshacer.')) return;
+    await run(async () => {
+      await deleteContact(contact.id);
+      onDeleted(contact.id);
+    });
+  }
+
+  function copyPhone() {
+    if (!contact) return;
+    navigator.clipboard?.writeText(`+${contact.phone}`).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  }
+
+  const onNoteKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveNote();
+  };
+
+  const displayName = contact ? contact.name || contact.push_name || '' : '';
+
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30" onMouseDown={onClose}>
+      <aside
+        className="thin-scroll flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl"
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label="Ficha del contacto"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+          <h2 className="font-semibold">Ficha del contacto</h2>
+          <div className="flex items-center gap-2">
+            {busy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
+            <button onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100" aria-label="Cerrar">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {loading || !contact ? (
+          <div className="flex flex-1 items-center justify-center text-slate-400">
+            {error ? <p className="px-6 text-sm text-red-600">{error}</p> : <Loader2 className="h-6 w-6 animate-spin" />}
+          </div>
+        ) : (
+          <div className="space-y-6 px-5 py-4">
+            {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+
+            {/* Nombre y teléfono */}
+            <div className="space-y-2">
+              <label className="block text-xs font-medium text-slate-500">Nombre</label>
+              <input
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={saveName}
+                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                placeholder={contact.push_name ? `${contact.push_name} (nombre de WhatsApp)` : 'Nombre del cliente'}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <button onClick={copyPhone} className="flex items-center gap-1.5 text-sm text-slate-700 hover:text-slate-900" title="Copiar">
+                  {formatPhone(contact.phone)}
+                  <Copy className="h-3.5 w-3.5 text-slate-400" />
+                  {copied && <span className="text-xs text-green-700">Copiado</span>}
+                </button>
+                <button
+                  onClick={() => onWrite({ id: contact.id, phone: contact.phone, display_name: displayName || contact.phone })}
+                  className="flex items-center gap-1.5 rounded-lg bg-green-100 px-3 py-1.5 text-sm font-medium text-green-800 ring-1 ring-inset ring-green-200 hover:bg-green-200"
+                >
+                  <MessageCircle className="h-4 w-4" /> Escribir
+                </button>
+              </div>
+            </div>
+
+            {/* Estado */}
+            <div>
+              <h3 className="mb-2 text-xs font-medium text-slate-500">Estado</h3>
+              <div className="flex rounded-lg bg-slate-100 p-1 text-sm">
+                {STATUSES.map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => changeStatus(s)}
+                    className={`flex-1 rounded-md px-3 py-1 ${contact.status === s ? 'bg-white font-medium shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                  >
+                    {STATUS_LABEL[s]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Etiquetas */}
+            <div>
+              <h3 className="mb-2 text-xs font-medium text-slate-500">Etiquetas (tocá para asignar o quitar)</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {labels.map((l) => (
+                  <LabelChip key={l.id} label={l} active={labelIds.includes(l.id)} onClick={() => toggleLabel(l.id)} />
+                ))}
+                {labels.length === 0 && <p className="text-sm text-slate-400">Todavía no hay etiquetas.</p>}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && addNewLabel()}
+                  placeholder="Nueva etiqueta (ej. PH)"
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-slate-500"
+                />
+                <button
+                  onClick={addNewLabel}
+                  disabled={!newLabel.trim()}
+                  className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" /> Agregar
+                </button>
+              </div>
+            </div>
+
+            {/* Notas */}
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <StickyNote className="h-3.5 w-3.5" /> Qué busca / notas
+              </h3>
+              <textarea
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onKeyDown={onNoteKey}
+                rows={3}
+                placeholder="Ej: busca 2 ambientes con balcón, zona Güemes, hasta USD 90.000"
+                className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+              />
+              <div className="mt-1 flex justify-end">
+                <button
+                  onClick={saveNote}
+                  disabled={!noteDraft.trim()}
+                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Guardar nota
+                </button>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {notes.map((n) => (
+                  <li key={n.id} className="group rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="whitespace-pre-wrap">{n.body}</p>
+                      <button
+                        onClick={() => removeNote(n.id)}
+                        className="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600"
+                        aria-label="Borrar nota"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[11px] text-slate-400">{dateTime(n.created_at)}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Datos */}
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+              <dt className="text-slate-500">Último contacto tuyo</dt>
+              <dd>{contact.last_contacted_at ? `${relativeDay(contact.last_contacted_at)} · ${dateTime(contact.last_contacted_at)}` : '—'}</dd>
+              <dt className="text-slate-500">Último mensaje del cliente</dt>
+              <dd>{dateTime(contact.last_inbound_at)}</dd>
+              <dt className="text-slate-500">Última interacción</dt>
+              <dd>{dateTime(contact.last_interaction_at)}</dd>
+              <dt className="text-slate-500">Cargado</dt>
+              <dd>{dateTime(contact.created_at)}</dd>
+              {contact.push_name && (
+                <>
+                  <dt className="text-slate-500">Nombre en WhatsApp</dt>
+                  <dd>{contact.push_name}</dd>
+                </>
+              )}
+            </dl>
+
+            <button onClick={removeContact} className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-700">
+              <Trash2 className="h-4 w-4" /> Eliminar contacto
+            </button>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
