@@ -209,3 +209,41 @@ export async function importContacts(
   }
   return result;
 }
+
+// ------------------------------------------------------------------
+// Conexión de WhatsApp (pasa por el servidor del CRM, nunca directo a Evolution)
+// ------------------------------------------------------------------
+export type WaState = 'open' | 'connecting' | 'close' | 'none' | 'error';
+
+export interface WaResponse {
+  configured?: boolean;
+  state?: WaState;
+  number?: string | null;
+  name?: string | null;
+  qr?: string | null;
+  pairingCode?: string | null;
+  warnings?: string[];
+  imported?: number;
+  labels?: number;
+  found?: number;
+  error?: string;
+}
+
+export async function whatsappApi(action?: 'connect' | 'logout' | 'import'): Promise<WaResponse> {
+  const { data } = await supabase().auth.getSession();
+  const token = data.session?.access_token ?? '';
+  const res = await fetch('/api/whatsapp', {
+    method: action ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: action ? JSON.stringify({ action }) : undefined,
+    cache: 'no-store',
+  });
+  let body: WaResponse;
+  try {
+    body = (await res.json()) as WaResponse;
+  } catch {
+    body = { error: `Error ${res.status}` };
+  }
+  if (!res.ok && !body.error) body.error = `Error ${res.status}`;
+  return body;
+}

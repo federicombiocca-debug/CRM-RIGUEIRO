@@ -51,8 +51,12 @@ export default function AuthGate({ children }: Props) {
     e.preventDefault();
     setBusy(true);
     setError('');
-    const { error: err } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
-    if (err) setError('Email o contraseña incorrectos.');
+    try {
+      const { error: err } = await supabase().auth.signInWithPassword({ email: email.trim(), password });
+      if (err) setError(explainError(err.message));
+    } catch (e) {
+      setError(explainError((e as Error).message));
+    }
     setBusy(false);
   }
 
@@ -97,6 +101,21 @@ export default function AuthGate({ children }: Props) {
       </form>
     </Centered>
   );
+}
+
+/** Traduce el error de Supabase y deja el texto original para diagnosticar */
+function explainError(raw: string): string {
+  const m = raw.toLowerCase();
+  let msg = 'No se pudo ingresar.';
+  if (m.includes('invalid login credentials')) msg = 'Email o contraseña incorrectos.';
+  else if (m.includes('email not confirmed')) msg = 'El usuario no está confirmado: en Supabase marcá "Auto Confirm User".';
+  else if (m.includes('email logins are disabled') || m.includes('provider is not enabled') || m.includes('disabled'))
+    msg = 'El ingreso por email está desactivado en Supabase (Authentication → Sign In / Providers → Email).';
+  else if (m.includes('invalid api key') || m.includes('no api key') || m.includes('unregistered api key'))
+    msg = 'La KEY cargada en Vercel no es válida (NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY).';
+  else if (m.includes('failed to fetch') || m.includes('network') || m.includes('load failed') || m.includes('invalid url'))
+    msg = 'No se pudo conectar con Supabase: revisá la URL cargada en Vercel (NEXT_PUBLIC_SUPABASE_URL).';
+  return `${msg} [Detalle: ${raw}]`;
 }
 
 function Centered({ children }: { children: ReactNode }) {

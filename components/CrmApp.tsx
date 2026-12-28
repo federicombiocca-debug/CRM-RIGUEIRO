@@ -1,15 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, FileUp, LogOut, RefreshCw, UserPlus } from 'lucide-react';
+import { Building2, FileUp, LogOut, MessageCircle, RefreshCw, UserPlus } from 'lucide-react';
 import TemplateBar from './TemplateBar';
 import Filters from './Filters';
 import ContactList from './ContactList';
 import ContactPanel, { type WriteTarget } from './ContactPanel';
 import NewContactModal from './NewContactModal';
 import ImportModal from './ImportModal';
+import WhatsAppModal from './WhatsAppModal';
 import { supabase } from '@/lib/supabase';
-import { fetchContactRow, fetchContacts, fetchLabels, markContacted, PAGE_SIZE } from '@/lib/data';
+import { fetchContactRow, fetchContacts, fetchLabels, markContacted, PAGE_SIZE, whatsappApi, type WaState } from '@/lib/data';
 import { applyTemplate, waLink } from '@/lib/format';
 import type { ContactFilters, ContactRow, ContactStatus, Label } from '@/lib/types';
 
@@ -62,6 +63,8 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showWa, setShowWa] = useState(false);
+  const [waState, setWaState] = useState<WaState | null>(null);
   const [template, setTemplate] = useState(DEFAULT_TEMPLATE);
   const [toast, setToast] = useState('');
 
@@ -161,6 +164,21 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
     reloadLabels();
     loadTotal();
   }, [reloadLabels, loadTotal]);
+
+  // Estado de la conexión de WhatsApp (al abrir y cada 2 minutos)
+  useEffect(() => {
+    let alive = true;
+    const check = () =>
+      whatsappApi()
+        .then((r) => alive && setWaState(r.configured === false ? null : (r.state ?? null)))
+        .catch(() => undefined);
+    check();
+    const t = setInterval(check, 120000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
 
   // ---------------- Actualizar UNA fila ----------------
   const refreshRow = useCallback(async (id: string) => {
@@ -281,6 +299,21 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
             <FileUp className="h-4 w-4" /> Importar CSV / Pegar lista
           </button>
           <button
+            onClick={() => setShowWa(true)}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+            title={waState === 'open' ? 'WhatsApp conectado' : 'Conectar WhatsApp'}
+          >
+            <span className="relative">
+              <MessageCircle className="h-4 w-4" />
+              <span
+                className={`absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
+                  waState === 'open' ? 'bg-green-500' : waState === 'connecting' ? 'bg-amber-400' : 'bg-slate-300'
+                }`}
+              />
+            </span>
+            WhatsApp
+          </button>
+          <button
             onClick={() => {
               loadPage(true);
               reloadLabels();
@@ -382,6 +415,18 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           onLabelCreated={addLabelLocal}
           onDone={() => {
             loadPage(true);
+            loadTotal();
+          }}
+        />
+      )}
+
+      {showWa && (
+        <WhatsAppModal
+          onClose={() => setShowWa(false)}
+          onStateChange={setWaState}
+          onImported={() => {
+            loadPage(true);
+            reloadLabels();
             loadTotal();
           }}
         />
