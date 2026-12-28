@@ -16,7 +16,11 @@ export const EVO_INSTANCE = process.env.EVOLUTION_INSTANCE || 'crm';
 
 export const isEvolutionConfigured = Boolean(EVO_URL && EVO_KEY);
 
-/** Comportamiento pasivo: no aparece "en línea", no marca leídos, no mira estados, ignora grupos. */
+/**
+ * Comportamiento pasivo: no aparece "en línea", no marca leídos, no mira estados, ignora grupos.
+ * syncFullHistory = true: al vincular, WhatsApp envía el historial completo de chats
+ * (igual que al vincular WhatsApp Desktop). Sin esto solo llegan los chats más recientes.
+ */
 export const PASSIVE_SETTINGS = {
   rejectCall: false,
   msgCall: '',
@@ -24,7 +28,7 @@ export const PASSIVE_SETTINGS = {
   alwaysOnline: false,
   readMessages: false,
   readStatus: false,
-  syncFullHistory: false,
+  syncFullHistory: true,
 };
 
 export const WEBHOOK_EVENTS = ['MESSAGES_UPSERT', 'LABELS_EDIT', 'LABELS_ASSOCIATION'];

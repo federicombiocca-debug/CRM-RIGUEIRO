@@ -86,7 +86,12 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
     const r = await whatsappApi('import');
     if (r.error) setError(r.error);
     else {
-      setImportMsg(`Listo: ${r.imported ?? 0} chats registrados${r.labels ? ` y ${r.labels} etiquetas` : ''}.`);
+      const total = r.totalChats ?? 0;
+      const skipped = Math.max(0, total - (r.imported ?? 0));
+      setImportMsg(
+        `Listo: ${r.imported ?? 0} contactos registrados${r.labels ? ` y ${r.labels} etiquetas` : ''}` +
+          (total ? ` (de ${total} chats; ${skipped} omitidos: grupos o chats sin número visible).` : '.'),
+      );
       onImported();
     }
     setBusy('');
@@ -124,7 +129,7 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
             <div className="rounded-lg border border-slate-200 p-3">
               <p className="font-medium">Traer chats que ya tenés</p>
               <p className="mt-1 text-xs text-slate-500">
-                Registra en el CRM las conversaciones individuales que WhatsApp ya sincronizó, con su nombre y etiquetas. Se puede repetir sin duplicar.
+                Registra en el CRM las conversaciones individuales que WhatsApp ya sincronizó, con su nombre y etiquetas. Después de vincular, WhatsApp tarda un rato en mandar el historial completo: si faltan chats, esperá unos minutos y repetilo. No duplica.
               </p>
               <button
                 onClick={importChats}

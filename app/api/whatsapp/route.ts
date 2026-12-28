@@ -130,13 +130,28 @@ async function importChats() {
   const inst = encodeURIComponent(EVO_INSTANCE);
   const db = adminDb();
 
-  const [chatsRaw, contactsRaw, labelsRaw] = await Promise.all([
-    evo<any>(`/chat/findChats/${inst}`, { method: 'POST', body: JSON.stringify({}) }),
+  const asList = (x: any): any[] => (Array.isArray(x) ? x : Array.isArray(x?.records) ? x.records : Array.isArray(x?.data) ? x.data : []);
+
+  // Chats por páginas (algunas versiones de Evolution limitan la cantidad por consulta)
+  const chatKey = (c: any) => String(c?.remoteJid ?? c?.id ?? '');
+  const chatMap = new Map<string, any>();
+  const PAGE = 1000;
+  for (let page = 0; page < 30; page++) {
+    const raw = await evo<any>(`/chat/findChats/${inst}`, {
+      method: 'POST',
+      body: JSON.stringify({ limit: PAGE, offset: page * PAGE }),
+    });
+    const list = asList(raw);
+    const before = chatMap.size;
+    for (const c of list) if (chatKey(c)) chatMap.set(chatKey(c), c);
+    if (list.length < PAGE || chatMap.size === before) break; // última página, o Evolution ignora la paginación
+  }
+  const chatsRaw = [...chatMap.values()];
+
+  const [contactsRaw, labelsRaw] = await Promise.all([
     evo<any>(`/chat/findContacts/${inst}`, { method: 'POST', body: JSON.stringify({ where: {} }) }).catch(() => []),
     evo<any>(`/label/findLabels/${inst}`).catch(() => []),
   ]);
-
-  const asList = (x: any): any[] => (Array.isArray(x) ? x : Array.isArray(x?.records) ? x.records : Array.isArray(x?.data) ? x.data : []);
 
   // 1) Etiquetas
   let labelCount = 0;
@@ -186,7 +201,7 @@ async function importChats() {
     if (error) throw new EvoError(500, `Error al guardar en Supabase: ${error.message}. ¿Ejecutaste el SQL nuevo (whatsapp.sql)?`);
     imported += Number(data ?? 0);
   }
-  return { imported, labels: labelCount, found: rows.length };
+  return { imported, labels: labelCount, found: rows.length, totalChats: chatsRaw.length };
 }
 
 // ------------------------------------------------------------------
