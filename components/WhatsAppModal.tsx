@@ -86,12 +86,14 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
     const r = await whatsappApi('import');
     if (r.error) setError(r.error);
     else {
-      const total = r.totalChats ?? 0;
-      const skipped = Math.max(0, total - (r.imported ?? 0));
-      setImportMsg(
-        `Listo: ${r.imported ?? 0} contactos registrados${r.labels ? ` y ${r.labels} etiquetas` : ''}` +
-          (total ? ` (de ${total} chats; ${skipped} omitidos: grupos o chats sin número visible).` : '.'),
-      );
+      const parts = [`Listo: ${r.imported ?? 0} contactos registrados`];
+      if (r.labels) parts.push(`${r.labels} etiquetas`);
+      const det: string[] = [];
+      if (r.totalChats) det.push(`${r.totalChats} chats encontrados`);
+      if (r.resolvedFromMessages) det.push(`${r.resolvedFromMessages} recuperados buscando el número en los mensajes`);
+      if (r.groups) det.push(`${r.groups} grupos omitidos`);
+      if (r.unresolved) det.push(`${r.unresolved} sin número visible (se registran solos cuando te vuelvan a escribir)`);
+      setImportMsg(parts.join(' y ') + (det.length ? ` · ${det.join(' · ')}.` : '.'));
       onImported();
     }
     setBusy('');
@@ -137,7 +139,7 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
                 className="mt-2 flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 {busy === 'import' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                Traer chats
+                {busy === 'import' ? 'Trayendo… (puede tardar unos minutos)' : 'Traer chats'}
               </button>
               {importMsg && <p className="mt-2 text-green-700">{importMsg}</p>}
             </div>

@@ -22,7 +22,7 @@ import {
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type State = 'open' | 'connecting' | 'close' | 'none';
 
@@ -176,15 +176,16 @@ async function importChats() {
   }
 
   // 3) Chats individuales → filas para importar
-  const rows: { phone: string; lid: string | null; name: string | null; ts: string | null; labels: string[] }[] = [];
+  type Row = { phone: string; lid: string | null; name: string | null; ts: string | null; labels: string[] };
+  const rows: Row[] = [];
   const seen = new Set<string>();
-  for (const c of asList(chatsRaw)) {
-    const jid: string | undefined = c?.remoteJid ?? c?.id;
-    const alt: string | undefined = c?.remoteJidAlt ?? c?.lastMessage?.key?.remoteJidAlt ?? c?.lastMessage?.key?.senderPn;
-    const phone = jidToPhone(jid) ?? jidToPhone(alt);
-    if (!phone || seen.has(phone)) continue;
+  let groups = 0;
+  let resolvedFromMessages = 0;
+  const pendingLid: { c: any; jid: string }[] = [];
+
+  const addRow = (c: any, jid: string | undefined, phone: string, lid: string | null) => {
+    if (seen.has(phone)) return;
     seen.add(phone);
-    const lid = jid?.endsWith('@lid') ? jid.split('@')[0] : alt?.endsWith('@lid') ? alt.split('@')[0] : null;
     const labels = Array.isArray(c?.labels) ? c.labels.map((x: any) => String(x?.id ?? x?.labelId ?? x)) : [];
     rows.push({
       phone,
@@ -193,7 +194,60 @@ async function importChats() {
       ts: toIso(c?.updatedAt ?? c?.lastMessage?.messageTimestamp ?? null),
       labels,
     });
+  };
+
+  for (const c of chatsRaw) {
+    const jid: string | undefined = c?.remoteJid ?? c?.id;
+    if (!jid) continue;
+    if (/@(g\.us|broadcast|newsletter)$/.test(jid)) {
+      groups++;
+      continue;
+    }
+    const alt: string | undefined = c?.remoteJidAlt ?? c?.lastMessage?.key?.remoteJidAlt ?? c?.lastMessage?.key?.senderPn;
+    const phone = jidToPhone(jid) ?? jidToPhone(alt);
+    const lid = jid.endsWith('@lid') ? jid.split('@')[0] : alt?.endsWith('@lid') ? alt.split('@')[0] : null;
+    if (phone) addRow(c, jid, phone, lid);
+    else if (jid.endsWith('@lid')) pendingLid.push({ c, jid });
   }
+
+  // 4) Chats con código interno (@lid): se busca el número dentro de sus mensajes
+  const started = Date.now();
+  const findPhoneInMessages = async (lidJid: string): Promise<string | null> => {
+    try {
+      const res = await evo<any>(`/chat/findMessages/${inst}`, {
+        method: 'POST',
+        body: JSON.stringify({ where: { key: { remoteJid: lidJid } }, page: 1, offset: 25 }),
+      });
+      for (const m of asList(res?.messages ?? res)) {
+        const k = m?.key ?? {};
+        for (const cand of [k.remoteJidAlt, k.senderPn, k.participantAlt, k.participantPn, m?.remoteJidAlt, m?.senderPn, k.remoteJid]) {
+          const p = jidToPhone(typeof cand === 'string' ? cand : null);
+          if (p) return p;
+        }
+      }
+    } catch {
+      /* se cuenta como sin número */
+    }
+    return null;
+  };
+
+  let unresolved = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < pendingLid.length) {
+      const item = pendingLid[next++];
+      if (Date.now() - started > 200_000) {
+        unresolved++;
+        continue;
+      }
+      const phone = await findPhoneInMessages(item.jid);
+      if (phone) {
+        resolvedFromMessages++;
+        addRow(item.c, item.jid, phone, item.jid.split('@')[0]);
+      } else unresolved++;
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
 
   let imported = 0;
   for (let i = 0; i < rows.length; i += 300) {
@@ -201,7 +255,7 @@ async function importChats() {
     if (error) throw new EvoError(500, `Error al guardar en Supabase: ${error.message}. ¿Ejecutaste el SQL nuevo (whatsapp.sql)?`);
     imported += Number(data ?? 0);
   }
-  return { imported, labels: labelCount, found: rows.length, totalChats: chatsRaw.length };
+  return { imported, labels: labelCount, found: rows.length, totalChats: chatsRaw.length, groups, resolvedFromMessages, unresolved };
 }
 
 // ------------------------------------------------------------------

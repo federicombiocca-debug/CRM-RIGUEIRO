@@ -227,6 +227,9 @@ export interface WaResponse {
   labels?: number;
   found?: number;
   totalChats?: number;
+  groups?: number;
+  resolvedFromMessages?: number;
+  unresolved?: number;
   error?: string;
 }
 
