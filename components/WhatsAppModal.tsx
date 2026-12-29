@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, Loader2, LogOut, QrCode, ShieldCheck, Smartphone, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Clock, Download, Loader2, LogOut, QrCode, ShieldCheck, Smartphone, TriangleAlert } from 'lucide-react';
+import PendingChatsModal from './PendingChatsModal';
 import Modal from './Modal';
 import { formatPhone } from '@/lib/phone';
-import { whatsappApi, type WaResponse, type WaState } from '@/lib/data';
+import { fetchPendingCount, whatsappApi, type WaResponse, type WaState } from '@/lib/data';
 
 interface Props {
   onClose: () => void;
@@ -22,6 +23,15 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
   const [warnings, setWarnings] = useState<string[]>([]);
   const [importMsg, setImportMsg] = useState('');
   const lastQrAt = useRef(0);
+  const [pending, setPending] = useState<{ total: number; con_etiquetas: number } | null>(null);
+  const [showPending, setShowPending] = useState(false);
+
+  const loadPending = useCallback(() => {
+    fetchPendingCount().then(setPending);
+  }, []);
+  useEffect(() => {
+    loadPending();
+  }, [loadPending]);
 
   const state: WaState = info.state ?? 'none';
 
@@ -102,8 +112,21 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
         );
       setImportMsg(parts.join(' y ') + (det.length ? ` · ${det.join(' · ')}.` : '.'));
       onImported();
+      loadPending();
     }
     setBusy('');
+  }
+
+  if (showPending) {
+    return (
+      <PendingChatsModal
+        onClose={() => {
+          setShowPending(false);
+          loadPending();
+        }}
+        onResolved={onImported}
+      />
+    );
   }
 
   return (
@@ -150,6 +173,21 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
               </button>
               {importMsg && <p className="mt-2 text-green-700">{importMsg}</p>}
             </div>
+
+            {pending && pending.total > 0 && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                <div className="flex items-start gap-2 text-amber-800">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0" />
+                  <p className="text-xs">
+                    <b>{pending.total.toLocaleString('es-AR')} chats en espera</b> (sin número visible)
+                    {pending.con_etiquetas ? `, ${pending.con_etiquetas.toLocaleString('es-AR')} con etiquetas` : ''}. Se registran solos cuando te escriban.
+                  </p>
+                </div>
+                <button onClick={() => setShowPending(true)} className="shrink-0 rounded-lg bg-white px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-300 hover:bg-amber-100">
+                  Ver lista
+                </button>
+              </div>
+            )}
 
             <button
               onClick={logout}

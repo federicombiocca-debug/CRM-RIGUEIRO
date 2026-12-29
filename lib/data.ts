@@ -333,3 +333,39 @@ export async function fetchActivity(from: string, to: string, limit = 1000): Pro
   if (error) v2Error(error, 'No se pudo cargar la actividad');
   return (data ?? []) as ActivityRow[];
 }
+
+// ------------------------------------------------------------------
+// Chats en espera (WhatsApp no informó el número)
+// ------------------------------------------------------------------
+export interface PendingChat {
+  lid: string;
+  name: string | null;
+  ts: string | null;
+  labels: Label[];
+}
+
+export async function fetchPendingChats(query: string): Promise<PendingChat[]> {
+  const { data, error } = await supabase().rpc('pending_chats_list', { p_query: query.trim() || null, p_limit: 1000 });
+  if (error) {
+    if (/PGRST202|Could not find/i.test(`${error.code} ${error.message}`)) throw new Error('Falta ejecutar v3.sql en Supabase (SQL Editor).');
+    throw new Error(`No se pudo cargar la lista: ${error.message}`);
+  }
+  return (data ?? []) as PendingChat[];
+}
+
+export async function fetchPendingCount(): Promise<{ total: number; con_etiquetas: number } | null> {
+  const { data, error } = await supabase().rpc('pending_chats_count');
+  if (error) return null;
+  return data as { total: number; con_etiquetas: number };
+}
+
+export async function resolvePendingChat(lid: string, phone: string): Promise<string | null> {
+  const { data, error } = await supabase().rpc('resolve_pending_chat', { p_lid: lid, p_phone: phone });
+  if (error) throw new Error(error.message);
+  return (data as string | null) ?? null;
+}
+
+export async function discardPendingChat(lid: string): Promise<void> {
+  const { error } = await supabase().rpc('discard_pending_chat', { p_lid: lid });
+  if (error) throw new Error(error.message);
+}
