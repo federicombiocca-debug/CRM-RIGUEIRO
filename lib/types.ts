@@ -35,13 +35,16 @@ export const STAGE_STYLE: Record<Stage, string> = {
 };
 
 // ---------- Origen del lead ----------
-export type Channel = 'whatsapp' | 'zonaprop' | 'web' | 'referido' | 'importado' | 'otro';
-export const CHANNELS: Channel[] = ['whatsapp', 'zonaprop', 'web', 'referido', 'importado', 'otro'];
+export type Channel = 'whatsapp' | 'facebook' | 'instagram' | 'zonaprop' | 'web' | 'referido' | 'cartel' | 'importado' | 'otro';
+export const CHANNELS: Channel[] = ['whatsapp', 'facebook', 'instagram', 'zonaprop', 'web', 'referido', 'cartel', 'importado', 'otro'];
 export const CHANNEL_LABEL: Record<Channel, string> = {
   whatsapp: 'WhatsApp directo',
+  facebook: 'Facebook',
+  instagram: 'Instagram',
   zonaprop: 'Zonaprop',
   web: 'Web',
   referido: 'Referido',
+  cartel: 'Cartel / cartelería',
   importado: 'Importado',
   otro: 'Otro',
 };

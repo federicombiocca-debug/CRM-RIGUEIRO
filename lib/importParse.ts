@@ -1,11 +1,29 @@
 import Papa from 'papaparse';
 import { normalizePhone } from './phone';
+import type { Channel } from './types';
 
 export interface ParsedRow {
   name: string;
   rawPhone: string;
   phone: string | null; // null = no se pudo interpretar
   labels: string[];
+  channel: Channel | null;
+  note: string;
+}
+
+/** Convierte "FACEBOOK", "Instagran", "Por cartelería"… en un origen del CRM */
+export function mapChannel(raw: string | undefined | null): Channel | null {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (!s) return null;
+  if (s.startsWith('FAC') || s === 'FB') return 'facebook';
+  if (s.includes('STAGR') || s.startsWith('INS') || s.startsWith('IMS') || s === 'IG') return 'instagram';
+  if (s.includes('WHATS') || s === 'WA') return 'whatsapp';
+  if (s.includes('ZONAPROP')) return 'zonaprop';
+  if (s.includes('CARTEL') || s.includes('EDIFICIO')) return 'cartel';
+  if (s.includes('REFERID') || s.includes('RECOMEND')) return 'referido';
+  if (s.includes('WEB') || s.includes('PAGINA') || s.includes('PÁGINA') || s.includes('GOOGLE')) return 'web';
+  if (s.includes('IMPORT')) return 'importado';
+  return 'otro';
 }
 
 export interface CsvData {
@@ -18,6 +36,8 @@ export interface ColumnChoice {
   lastName: string;  // columna de apellido (opcional, '' = ninguna)
   phone: string;     // columna de teléfono
   labels: string;    // columna de etiquetas (opcional, '' = ninguna)
+  channel: string;   // columna de origen (opcional)
+  note: string;      // columna de notas (opcional)
 }
 
 /** Excel (.xlsx): primera hoja, primera fila = títulos */
@@ -82,14 +102,16 @@ export function guessColumns(headers: string[]): ColumnChoice {
     /tel[eé]fono|phone|tel\b|n[uú]mero/i,
   ]);
 
-  const labels = find(headers, [/^labels$/i, /^etiquetas?$/i, /group membership/i, /^listas?$/i, /b[uú]squeda/i, /^tags?$/i]);
+  const labels = find(headers, [/^labels$/i, /^etiquetas?$/i, /group membership/i, /^listas?$/i, /b[uú]squeda/i, /^tags?$/i, /inter[eé]s/i]);
+  const channel = find(headers, [/^origen$/i, /medio/i, /^canal$/i, /^fuente$/i, /source/i]);
+  const note = find(headers, [/^notas?$/i, /observaci/i, /comentario/i, /^notes$/i]);
   const last = find(headers, [/^last name$/i, /^family name$/i, /^apellidos?$/i, /^apellido/i]);
   const full = find(headers, [/^name$/i, /^nombre completo$/i, /display name/i, /^contacto$/i, /^nombre$/i]);
   // "Nombre" + "Apellido" en columnas separadas → se juntan
-  if (full && !(last && /^nombre$/i.test(full))) return { name: full, lastName: '', phone, labels };
+  if (full && !(last && /^nombre$/i.test(full))) return { name: full, lastName: '', phone, labels, channel, note };
 
   const first = find(headers, [/^first name$/i, /^given name$/i, /^nombres?$/i, /^nombre/i, /name/i]);
-  return { name: first, lastName: last, phone, labels };
+  return { name: first, lastName: last, phone, labels, channel, note };
 }
 
 export function rowsFromCsv(data: CsvData, cols: ColumnChoice): ParsedRow[] {
@@ -101,7 +123,14 @@ export function rowsFromCsv(data: CsvData, cols: ColumnChoice): ParsedRow[] {
       .filter(Boolean)
       .join(' ');
     if (!rawPhone && !name) continue;
-    out.push({ name, rawPhone, phone: normalizePhone(rawPhone), labels: cols.labels ? splitLabels(r[cols.labels]) : [] });
+    out.push({
+      name,
+      rawPhone,
+      phone: normalizePhone(rawPhone),
+      labels: cols.labels ? splitLabels(r[cols.labels]) : [],
+      channel: cols.channel ? mapChannel(r[cols.channel]) : null,
+      note: cols.note ? String(r[cols.note] ?? '').trim() : '',
+    });
   }
   return out;
 }
@@ -126,20 +155,20 @@ export function rowsFromPaste(text: string): ParsedRow[] {
       .replace(/\s+-\s+/g, ' ')
       .replace(/\s{2,}/g, ' ')
       .trim();
-    out.push({ name, rawPhone, phone: normalizePhone(rawPhone), labels: tags });
+    out.push({ name, rawPhone, phone: normalizePhone(rawPhone), labels: tags, channel: null, note: '' });
   }
   return out;
 }
 
 export interface ImportSummary {
-  valid: { phone: string; name: string; labels: string[] }[];
+  valid: { phone: string; name: string; labels: string[]; channel: Channel | null; note: string }[];
   invalid: ParsedRow[];
   duplicatesInFile: number;
 }
 
-/** Quita duplicados dentro del mismo archivo (junta nombre y etiquetas). */
+/** Quita duplicados dentro del mismo archivo (junta nombre, etiquetas y notas). */
 export function summarize(rows: ParsedRow[]): ImportSummary {
-  const map = new Map<string, { name: string; labels: Set<string> }>();
+  const map = new Map<string, { name: string; labels: Set<string>; channel: Channel | null; notes: string[] }>();
   const invalid: ParsedRow[] = [];
   let duplicates = 0;
   for (const r of rows) {
@@ -151,13 +180,21 @@ export function summarize(rows: ParsedRow[]): ImportSummary {
     if (cur) {
       duplicates++;
       if (!cur.name && r.name) cur.name = r.name;
+      if (!cur.channel && r.channel) cur.channel = r.channel;
       r.labels.forEach((l) => cur.labels.add(l));
+      if (r.note && !cur.notes.includes(r.note)) cur.notes.push(r.note);
     } else {
-      map.set(r.phone, { name: r.name, labels: new Set(r.labels) });
+      map.set(r.phone, { name: r.name, labels: new Set(r.labels), channel: r.channel, notes: r.note ? [r.note] : [] });
     }
   }
   return {
-    valid: [...map.entries()].map(([phone, v]) => ({ phone, name: v.name, labels: [...v.labels] })),
+    valid: [...map.entries()].map(([phone, v]) => ({
+      phone,
+      name: v.name,
+      labels: [...v.labels],
+      channel: v.channel,
+      note: v.notes.join('\n'),
+    })),
     invalid,
     duplicatesInFile: duplicates,
   };

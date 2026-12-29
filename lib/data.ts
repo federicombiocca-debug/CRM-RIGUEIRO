@@ -219,7 +219,7 @@ export interface ImportResult {
 }
 
 export async function importContacts(
-  rows: { phone: string; name: string; labels: string[] }[],
+  rows: { phone: string; name: string; labels: string[]; channel?: Channel | null; note?: string }[],
   labelId: string | null,
   channel: Channel,
   onProgress?: (done: number, total: number) => void,

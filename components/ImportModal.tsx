@@ -32,7 +32,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
   const [tab, setTab] = useState<Tab>('file');
   const [sheet, setSheet] = useState<CsvData | null>(null);
   const [fileName, setFileName] = useState('');
-  const [cols, setCols] = useState<ColumnChoice>({ name: '', lastName: '', phone: '', labels: '' });
+  const [cols, setCols] = useState<ColumnChoice>({ name: '', lastName: '', phone: '', labels: '', channel: '', note: '' });
   const [pasteText, setPasteText] = useState('');
   const [labelChoice, setLabelChoice] = useState<string>(''); // '' = ninguna · '__new' = crear
   const [newLabelName, setNewLabelName] = useState('');
@@ -133,6 +133,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
             <Stat n={summary.duplicatesInFile} label="Repetidos en el archivo (ignorados)" />
             <Stat n={summary.invalid.length} label="Sin teléfono válido (ignorados)" />
             <Stat n={result.etiquetados} label="Etiquetas asignadas" />
+            <Stat n={summary.valid.filter((v) => v.note).length} label="Con notas del archivo" />
           </div>
           <p className="text-xs text-slate-500">Ningún nombre, nota, etapa ni etiqueta existente se borró ni se pisó.</p>
         </div>
@@ -210,11 +211,13 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
             </label>
 
             {sheet && (
-              <div className="grid gap-3 sm:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-3">
                 {colSelect('name', 'Columna de nombre')}
                 {colSelect('lastName', 'Apellido (opcional)')}
                 {colSelect('phone', 'Columna de teléfono', false)}
                 {colSelect('labels', 'Etiquetas (opcional)')}
+                {colSelect('channel', 'Origen por fila (opcional)')}
+                {colSelect('note', 'Notas (opcional)')}
               </div>
             )}
           </div>
@@ -235,7 +238,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
 
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="text-xs text-slate-600">
-            Origen de estos contactos
+            {cols.channel && tab === 'file' ? 'Origen si la fila no lo indica' : 'Origen de estos contactos'}
             <select value={channel} onChange={(e) => setChannel(e.target.value as Channel)} className={sel}>
               {CHANNELS.map((c) => (
                 <option key={c} value={c}>
@@ -289,6 +292,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
                     <th className="px-3 py-2 font-medium">Teléfono original</th>
                     <th className="px-3 py-2 font-medium">Se guarda como</th>
                     <th className="px-3 py-2 font-medium">Etiquetas</th>
+                    <th className="px-3 py-2 font-medium">Origen</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -298,6 +302,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
                       <td className="px-3 py-1.5 text-slate-500">{r.rawPhone || '—'}</td>
                       <td className={`px-3 py-1.5 ${r.phone ? '' : 'text-red-600'}`}>{r.phone ? formatPhone(r.phone) : 'No válido'}</td>
                       <td className="px-3 py-1.5 text-slate-500">{r.labels.join(', ') || '—'}</td>
+                      <td className="px-3 py-1.5 text-slate-500">{r.channel ? CHANNEL_LABEL[r.channel] : CHANNEL_LABEL[channel]}</td>
                     </tr>
                   ))}
                 </tbody>
