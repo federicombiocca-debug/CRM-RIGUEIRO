@@ -1,7 +1,25 @@
 import { supabase } from './supabase';
-import type { Contact, ContactFilters, ContactRow, ContactStatus, Cursor, Label, Note } from './types';
+import type { Channel, Contact, ContactFilters, ContactRow, Cursor, Label, Message, Note, Stage } from './types';
 
 export const PAGE_SIZE = 50;
+
+/** Mensaje claro si falta ejecutar el SQL v2 */
+function v2Error(error: { code?: string; message: string }, context: string): never {
+  if (/PGRST202|PGRST205|Could not find|does not exist/i.test(`${error.code ?? ''} ${error.message}`)) {
+    throw new Error('Falta ejecutar v2.sql en Supabase (SQL Editor). ' + context);
+  }
+  throw new Error(`${context}: ${error.message}`);
+}
+
+function filterArgs(filters: ContactFilters) {
+  return {
+    p_label_ids: filters.labelIds.length ? filters.labelIds : null,
+    p_query: filters.query.trim() || null,
+    p_stages: filters.stages.length ? filters.stages : null,
+    p_unnamed: filters.unnamed,
+    p_channel: null,
+  };
+}
 
 function fail(error: { message: string } | null, context: string): void {
   if (error) throw new Error(`${context}: ${error.message}`);
@@ -10,24 +28,34 @@ function fail(error: { message: string } | null, context: string): void {
 // ------------------------------------------------------------------
 // Listado
 // ------------------------------------------------------------------
-export async function fetchContacts(filters: ContactFilters, cursor: Cursor | null): Promise<ContactRow[]> {
-  const { data, error } = await supabase().rpc('search_contacts', {
-    p_label_ids: filters.labelIds.length ? filters.labelIds : null,
-    p_query: filters.query.trim() || null,
-    p_status: filters.status,
-    p_limit: PAGE_SIZE,
+export async function fetchContacts(filters: ContactFilters, cursor: Cursor | null, pageSize = PAGE_SIZE): Promise<ContactRow[]> {
+  const { data, error } = await supabase().rpc('search_contacts_v2', {
+    ...filterArgs(filters),
+    p_limit: pageSize,
     p_cursor_ts: cursor?.ts ?? null,
     p_cursor_id: cursor?.id ?? null,
   });
-  fail(error, 'No se pudieron cargar los contactos');
+  if (error) v2Error(error, 'No se pudieron cargar los contactos');
   return (data ?? []) as ContactRow[];
 }
 
+export async function countContacts(filters: ContactFilters): Promise<number> {
+  const { data, error } = await supabase().rpc('count_contacts_v2', filterArgs(filters));
+  if (error) v2Error(error, 'No se pudo contar');
+  return Number(data ?? 0);
+}
+
 export async function fetchContactRow(id: string): Promise<ContactRow | null> {
-  const { data, error } = await supabase().rpc('get_contact_row', { p_id: id });
-  fail(error, 'No se pudo cargar el contacto');
+  const { data, error } = await supabase().rpc('get_contact_row_v2', { p_id: id });
+  if (error) v2Error(error, 'No se pudo cargar el contacto');
   const rows = (data ?? []) as ContactRow[];
   return rows[0] ?? null;
+}
+
+export async function fetchMessages(contactId: string, before: string | null, limit = 50): Promise<Message[]> {
+  const { data, error } = await supabase().rpc('contact_messages', { p_contact_id: contactId, p_before: before, p_limit: limit });
+  if (error) v2Error(error, 'No se pudo cargar el historial');
+  return (data ?? []) as Message[];
 }
 
 export async function markContacted(id: string): Promise<string | null> {
@@ -83,7 +111,7 @@ export async function fetchContact(id: string): Promise<Contact> {
   const { data, error } = await supabase()
     .from('contacts')
     .select(
-      'id, phone, wa_lid, name, push_name, status, last_interaction_at, last_inbound_at, last_contacted_at, last_message_preview, created_at',
+      'id, phone, wa_lid, name, push_name, status, stage, channel, origin, last_interaction_at, last_inbound_at, last_contacted_at, last_message_preview, created_at',
     )
     .eq('id', id)
     .single();
@@ -99,7 +127,7 @@ export async function fetchContactLabelIds(id: string): Promise<string[]> {
 
 export async function updateContact(
   id: string,
-  patch: Partial<Pick<Contact, 'name' | 'status'>>,
+  patch: Partial<Pick<Contact, 'name' | 'stage' | 'channel'>>,
 ): Promise<void> {
   const { error } = await supabase().from('contacts').update(patch).eq('id', id);
   fail(error, 'No se pudo guardar');
@@ -119,14 +147,15 @@ export class DuplicatePhoneError extends Error {
 export async function createContact(input: {
   phone: string;
   name: string;
-  status: ContactStatus;
+  stage: Stage;
+  channel: Channel;
   labelIds: string[];
   note: string;
 }): Promise<string> {
   const db = supabase();
   const { data, error } = await db
     .from('contacts')
-    .insert({ phone: input.phone, name: input.name.trim() || null, status: input.status })
+    .insert({ phone: input.phone, name: input.name.trim() || null, stage: input.stage, channel: input.channel, origin: 'manual' })
     .select('id')
     .single();
 
@@ -183,27 +212,28 @@ export async function deleteNote(id: string): Promise<void> {
 // Importación masiva (en tandas de 500)
 // ------------------------------------------------------------------
 export interface ImportResult {
-  total: number;
   nuevos: number;
-  existentes: number;
+  actualizados: number;
+  sin_cambios: number;
   etiquetados: number;
 }
 
 export async function importContacts(
-  rows: { phone: string; name: string }[],
+  rows: { phone: string; name: string; labels: string[] }[],
   labelId: string | null,
+  channel: Channel,
   onProgress?: (done: number, total: number) => void,
 ): Promise<ImportResult> {
-  const result: ImportResult = { total: 0, nuevos: 0, existentes: 0, etiquetados: 0 };
-  const CHUNK = 500;
+  const result: ImportResult = { nuevos: 0, actualizados: 0, sin_cambios: 0, etiquetados: 0 };
+  const CHUNK = 400;
   for (let i = 0; i < rows.length; i += CHUNK) {
     const chunk = rows.slice(i, i + CHUNK);
-    const { data, error } = await supabase().rpc('import_contacts', { p_rows: chunk, p_label_id: labelId });
-    fail(error, 'Error al importar');
+    const { data, error } = await supabase().rpc('import_contacts_v2', { p_rows: chunk, p_label_id: labelId, p_channel: channel });
+    if (error) v2Error(error, 'Error al importar');
     const r = data as ImportResult;
-    result.total += r.total;
     result.nuevos += r.nuevos;
-    result.existentes += r.existentes;
+    result.actualizados += r.actualizados;
+    result.sin_cambios += r.sin_cambios;
     result.etiquetados += r.etiquetados;
     onProgress?.(Math.min(i + CHUNK, rows.length), rows.length);
   }
@@ -230,6 +260,8 @@ export interface WaResponse {
   groups?: number;
   resolvedFromMessages?: number;
   unresolved?: number;
+  pendingSaved?: number;
+  historyMessages?: number;
   error?: string;
 }
 
@@ -250,4 +282,54 @@ export async function whatsappApi(action?: 'connect' | 'logout' | 'import'): Pro
   }
   if (!res.ok && !body.error) body.error = `Error ${res.status}`;
   return body;
+}
+
+// ------------------------------------------------------------------
+// Métricas
+// ------------------------------------------------------------------
+export interface Stats {
+  desde: string;
+  hasta: string;
+  primer_mensaje: string | null;
+  total_contactos: number;
+  nuevos: number;
+  escribieron: number;
+  mensajes_recibidos: number;
+  mensajes_enviados: number;
+  respondidos: number;
+  tasa_respuesta: number | null;
+  primera_respuesta_min_promedio: number | null;
+  primera_respuesta_min_mediana: number | null;
+  activos_con_busqueda: number;
+  esperando_respuesta: number;
+  sin_nombre: number;
+  por_dia: { dia: string; escribieron: number; mensajes: number; nuevos: number }[];
+  por_etapa: Record<Stage, number>;
+  por_canal: Record<Channel, number>;
+  por_etiqueta: { nombre: string; color: number | null; total: number; activos: number }[];
+  por_dia_semana: number[];
+  por_hora: number[];
+}
+
+export async function fetchStats(from: string, to: string): Promise<Stats> {
+  const { data, error } = await supabase().rpc('crm_stats_v2', { p_from: from, p_to: to });
+  if (error) v2Error(error, 'No se pudieron cargar las métricas');
+  return data as Stats;
+}
+
+export interface ActivityRow {
+  ts: string;
+  contact_id: string;
+  display_name: string;
+  phone: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  stage: Stage;
+  labels: string | null;
+}
+
+export async function fetchActivity(from: string, to: string, limit = 1000): Promise<ActivityRow[]> {
+  const { data, error } = await supabase().rpc('activity_log', { p_from: from, p_to: to, p_limit: limit });
+  if (error) v2Error(error, 'No se pudo cargar la actividad');
+  return (data ?? []) as ActivityRow[];
 }

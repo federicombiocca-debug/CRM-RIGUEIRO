@@ -31,7 +31,16 @@ export const PASSIVE_SETTINGS = {
   syncFullHistory: true,
 };
 
-export const WEBHOOK_EVENTS = ['MESSAGES_UPSERT', 'LABELS_EDIT', 'LABELS_ASSOCIATION'];
+// Los eventos *_SET (sincronización masiva) no se suscriben: pueden superar el tamaño máximo que acepta Vercel.
+// Esos datos se traen con el botón "Traer chats".
+export const WEBHOOK_EVENTS = [
+  'MESSAGES_UPSERT',
+  'LABELS_EDIT',
+  'LABELS_ASSOCIATION',
+  'CONTACTS_UPSERT',
+  'CONTACTS_UPDATE',
+  'CHATS_UPSERT',
+];
 
 export class EvoError extends Error {
   constructor(public status: number, message: string, public body?: unknown) {

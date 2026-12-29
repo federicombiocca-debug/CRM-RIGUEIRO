@@ -54,9 +54,12 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
     setBusy('');
   }, [onStateChange]);
 
-  // Estado inicial
+  // Estado inicial. Si ya está conectado, se vuelve a aplicar la configuración
+  // (modo pasivo + eventos del webhook) por si cambió en una versión nueva del CRM.
   useEffect(() => {
-    refresh();
+    refresh().then((r) => {
+      if (r.state === 'open') whatsappApi('connect').then((c) => c.warnings?.length && setWarnings(c.warnings));
+    });
   }, [refresh]);
 
   // Mientras se muestra el QR: revisa cada 3 s si ya se conectó y renueva el QR cada 30 s
@@ -92,7 +95,11 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
       if (r.totalChats) det.push(`${r.totalChats} chats encontrados`);
       if (r.resolvedFromMessages) det.push(`${r.resolvedFromMessages} recuperados buscando el número en los mensajes`);
       if (r.groups) det.push(`${r.groups} grupos omitidos`);
-      if (r.unresolved) det.push(`${r.unresolved} sin número visible (se registran solos cuando te vuelvan a escribir)`);
+      if (r.historyMessages) det.push(`${r.historyMessages} mensajes de historial guardados`);
+      if (r.unresolved)
+        det.push(
+          `${r.unresolved} sin número visible${r.pendingSaved ? ', quedaron en espera con su nombre y etiquetas' : ''} (se registran solos cuando te vuelvan a escribir)`,
+        );
       setImportMsg(parts.join(' y ') + (det.length ? ` · ${det.join(' · ')}.` : '.'));
       onImported();
     }

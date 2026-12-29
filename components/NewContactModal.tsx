@@ -6,7 +6,7 @@ import Modal from './Modal';
 import LabelChip from './LabelChip';
 import { DEFAULT_AREA_CODE, formatPhone, normalizePhone } from '@/lib/phone';
 import { createContact, DuplicatePhoneError } from '@/lib/data';
-import { STATUSES, STATUS_LABEL, type ContactStatus, type Label } from '@/lib/types';
+import { CHANNELS, CHANNEL_LABEL, STAGES, STAGE_LABEL, type Channel, type Label, type Stage } from '@/lib/types';
 
 interface Props {
   labels: Label[];
@@ -18,7 +18,8 @@ interface Props {
 export default function NewContactModal({ labels, onClose, onCreated, onOpenExisting }: Props) {
   const [name, setName] = useState('');
   const [phoneRaw, setPhoneRaw] = useState('');
-  const [status, setStatus] = useState<ContactStatus>('activo');
+  const [stage, setStage] = useState<Stage>('nuevo');
+  const [channel, setChannel] = useState<Channel>('whatsapp');
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
     setError('');
     setExistingId(null);
     try {
-      const id = await createContact({ phone, name, status, labelIds, note });
+      const id = await createContact({ phone, name, stage, channel, labelIds, note });
       onCreated(id);
     } catch (err) {
       if (err instanceof DuplicatePhoneError) {
@@ -101,20 +102,35 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
           )}
         </label>
 
-        <div className="text-sm">
-          <span className="text-slate-600">Estado</span>
-          <div className="mt-1 flex rounded-lg bg-slate-100 p-1">
-            {STATUSES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStatus(s)}
-                className={`flex-1 rounded-md px-3 py-1 ${status === s ? 'bg-white font-medium shadow-sm' : 'text-slate-600'}`}
-              >
-                {STATUS_LABEL[s]}
-              </button>
-            ))}
-          </div>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+          <label className="block">
+            <span className="text-slate-600">Etapa</span>
+            <select
+              value={stage}
+              onChange={(e) => setStage(e.target.value as Stage)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 outline-none focus:border-slate-500"
+            >
+              {STAGES.map((s) => (
+                <option key={s} value={s}>
+                  {STAGE_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-slate-600">Origen</span>
+            <select
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as Channel)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 outline-none focus:border-slate-500"
+            >
+              {CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {CHANNEL_LABEL[c]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         {labels.length > 0 && (

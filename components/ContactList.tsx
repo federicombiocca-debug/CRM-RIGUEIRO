@@ -4,8 +4,8 @@ import { useEffect, useRef } from 'react';
 import { Loader2, MessageCircle, UserRound } from 'lucide-react';
 import LabelChip from './LabelChip';
 import { formatPhone } from '@/lib/phone';
-import { hasRealName, relativeDay } from '@/lib/format';
-import { STATUS_LABEL, STATUS_STYLE, type ContactRow } from '@/lib/types';
+import { relativeDay } from '@/lib/format';
+import { STAGE_LABEL, STAGE_STYLE, type ContactRow } from '@/lib/types';
 
 interface Props {
   rows: ContactRow[];
@@ -56,12 +56,17 @@ export default function ContactList({ rows, loading, hasMore, onLoadMore, onOpen
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className={`truncate font-medium ${hasRealName(r) ? '' : 'text-slate-500'}`}>
-                    {hasRealName(r) ? r.display_name : 'Sin nombre'}
+                  <span className={`truncate font-medium ${r.has_name ? '' : 'text-slate-500'}`}>
+                    {r.has_name ? r.display_name : r.push_name || 'Sin nombre'}
                   </span>
+                  {!r.has_name && (
+                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200">
+                      sin agendar
+                    </span>
+                  )}
                   <span className="text-xs text-slate-500">{formatPhone(r.phone)}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] ring-1 ring-inset ${STATUS_STYLE[r.status]}`}>
-                    {STATUS_LABEL[r.status]}
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] ring-1 ring-inset ${STAGE_STYLE[r.stage] ?? STAGE_STYLE.nuevo}`}>
+                    {STAGE_LABEL[r.stage] ?? r.stage}
                   </span>
                 </div>
 

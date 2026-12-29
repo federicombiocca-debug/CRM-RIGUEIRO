@@ -16,7 +16,7 @@
  *     "byEvents": false,
  *     "base64": false,
  *     "headers": { "x-webhook-secret": "una-clave-larga-al-azar" },
- *     "events": ["MESSAGES_UPSERT", "LABELS_EDIT", "LABELS_ASSOCIATION"]
+ *     "events": ["MESSAGES_UPSERT", "LABELS_EDIT", "LABELS_ASSOCIATION", "CONTACTS_UPSERT", "CONTACTS_UPDATE", "CHATS_UPSERT"]
  *   }
  * }
  * No activar MESSAGES_SET / CHATS_SET / CONTACTS_SET (sincronización masiva).
@@ -151,6 +151,51 @@ function isAuthorized(req: NextRequest): boolean {
 // ---------------------------------------------------------------------
 
 /** messages.upsert → upsert solo de los contactos afectados (1 RPC por contacto). */
+/** Texto completo del mensaje (para el historial) */
+function bodyOf(m: AnyObj | null): string | null {
+  if (!m) return null;
+  const text =
+    m.conversation ??
+    m.extendedTextMessage?.text ??
+    m.imageMessage?.caption ??
+    m.videoMessage?.caption ??
+    m.documentMessage?.caption ??
+    m.buttonsResponseMessage?.selectedDisplayText ??
+    m.listResponseMessage?.title ??
+    m.templateButtonReplyMessage?.selectedDisplayText;
+  if (text) return String(text).slice(0, 4000);
+  return previewOf(m);
+}
+
+function mediaOf(m: AnyObj | null): string | null {
+  if (!m) return null;
+  if (m.imageMessage) return 'imagen';
+  if (m.videoMessage) return 'video';
+  if (m.audioMessage) return 'audio';
+  if (m.documentMessage) return 'documento';
+  if (m.stickerMessage) return 'sticker';
+  if (m.locationMessage || m.liveLocationMessage) return 'ubicacion';
+  if (m.contactMessage || m.contactsArrayMessage) return 'contacto';
+  return null;
+}
+
+/** Guarda un mensaje probando la función más nueva disponible en la base */
+async function saveMessage(row: AnyObj) {
+  const full = await db().rpc('wa_save_message', row);
+  if (!full.error) return;
+  const missing = (e: { code?: string; message: string }) =>
+    /PGRST202|does not exist|Could not find/i.test(`${e.code ?? ''} ${e.message}`);
+  if (!missing(full.error)) throw new Error(`wa_save_message: ${full.error.message}`);
+
+  const { p_message_id, p_body, p_media, ...basic } = row;
+  void p_message_id; void p_body; void p_media;
+  const reg = await db().rpc('wa_register_message', basic);
+  if (!reg.error) return;
+  if (!missing(reg.error)) throw new Error(`wa_register_message: ${reg.error.message}`);
+  await rpc('wa_upsert_contact', basic);
+}
+
+/** messages.upsert → guarda cada mensaje (con contenido) y actualiza solo ese contacto */
 async function handleMessages(data: unknown) {
   const items: AnyObj[] = Array.isArray(data)
     ? data
@@ -158,42 +203,61 @@ async function handleMessages(data: unknown) {
       ? (data as AnyObj).messages
       : asArray(data as AnyObj);
 
-  // Si llegan varios mensajes del mismo chat en un lote, se queda el más reciente
-  const latest = new Map<string, AnyObj>();
+  const rows: AnyObj[] = [];
+  const pending: AnyObj[] = [];
 
   for (const msg of items) {
     const key = msg?.key ?? {};
     const alt = key.remoteJidAlt ?? key.senderPn ?? msg.senderPn ?? key.senderLid ?? null;
     const ids = resolveIds(key.remoteJid, alt);
-    if (!ids?.phone) continue; // grupo, estado o @lid sin número: se ignora
+    if (!ids) continue; // grupo, estado o canal
 
     const m = unwrap(msg.message);
     if (isTechnical(m)) continue;
+    const ts = toIso(msg.messageTimestamp) ?? new Date().toISOString();
 
-    const row = {
+    if (!ids.phone) {
+      // @lid sin número: queda en espera hasta que WhatsApp revele el número
+      if (ids.lid) pending.push({ lid: ids.lid, name: key.fromMe ? null : (msg.pushName ?? null), ts, labels: [] });
+      continue;
+    }
+
+    rows.push({
       p_phone: ids.phone,
       p_lid: ids.lid,
       p_push_name: key.fromMe ? null : (msg.pushName ?? null),
       p_from_me: Boolean(key.fromMe),
-      p_ts: toIso(msg.messageTimestamp) ?? new Date().toISOString(),
+      p_ts: ts,
       p_preview: previewOf(m),
-    };
-
-    const prev = latest.get(ids.phone);
-    if (!prev) {
-      latest.set(ids.phone, row);
-    } else {
-      const newer = row.p_ts >= prev.p_ts ? row : prev;
-      latest.set(ids.phone, {
-        ...newer,
-        p_push_name: row.p_push_name ?? prev.p_push_name,
-        p_lid: row.p_lid ?? prev.p_lid,
-      });
-    }
+      p_message_id: key.id ?? null,
+      p_body: bodyOf(m),
+      p_media: mediaOf(m),
+    });
   }
 
-  for (const row of latest.values()) await rpc('wa_upsert_contact', row);
-  return { contacts: latest.size };
+  rows.sort((x, y) => String(x.p_ts).localeCompare(String(y.p_ts)));
+  for (const row of rows) await saveMessage(row);
+  if (pending.length) await db().rpc('wa_save_pending', { p_rows: pending }); // si no existe la función, se ignora
+  return { messages: rows.length, pending: pending.length };
+}
+
+/**
+ * contacts.upsert / contacts.update / chats.upsert → solo se usa para descubrir
+ * el número real de chats ocultos (@lid). No crea contactos de tu agenda personal.
+ */
+async function handleContactsOrChats(data: unknown) {
+  let mapped = 0;
+  const list: AnyObj[] = Array.isArray(data) ? data : Array.isArray((data as AnyObj)?.contacts) ? (data as AnyObj).contacts : asArray(data as AnyObj);
+  for (const c of list) {
+    const values = [c?.id, c?.remoteJid, c?.jid, c?.lid, c?.phoneNumber, c?.pn, c?.remoteJidAlt, c?.senderPn, c?.lidJid]
+      .filter((v): v is string => typeof v === 'string' && v.length > 0);
+    const lidVal = values.find((v) => v.endsWith('@lid')) ?? (typeof c?.lid === 'string' && /^\d+$/.test(c.lid) ? `${c.lid}@lid` : null);
+    const phoneVal = values.map((v) => (v.endsWith('@lid') ? null : normalizePhone(v))).find(Boolean) ?? null;
+    if (!lidVal || !phoneVal) continue;
+    const { error } = await db().rpc('wa_map_lid', { p_lid: lidVal.split('@')[0].split(':')[0], p_phone: phoneVal });
+    if (!error) mapped++;
+  }
+  return { mapped };
 }
 
 /** labels.edit → crea/renombra/borra la etiqueta. Payload: { id, name, color, deleted, predefinedId } */
@@ -271,6 +335,14 @@ export async function POST(req: NextRequest) {
         break;
       case 'labels.association':
         result = await handleLabelAssociation(body.data);
+        break;
+      case 'contacts.upsert':
+      case 'contacts.update':
+      case 'contacts.set':
+      case 'chats.upsert':
+      case 'chats.update':
+      case 'chats.set':
+        result = await handleContactsOrChats(body.data);
         break;
       default:
         return NextResponse.json({ ok: true, ignored: event || 'sin evento' });

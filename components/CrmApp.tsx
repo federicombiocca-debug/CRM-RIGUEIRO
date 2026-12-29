@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Building2, FileUp, LogOut, MessageCircle, RefreshCw, UserPlus } from 'lucide-react';
+import { BarChart3, Building2, FileUp, LogOut, MessageCircle, RefreshCw, UserPlus } from 'lucide-react';
 import TemplateBar from './TemplateBar';
 import Filters from './Filters';
 import ContactList from './ContactList';
@@ -10,9 +10,9 @@ import NewContactModal from './NewContactModal';
 import ImportModal from './ImportModal';
 import WhatsAppModal from './WhatsAppModal';
 import { supabase } from '@/lib/supabase';
-import { fetchContactRow, fetchContacts, fetchLabels, markContacted, PAGE_SIZE, whatsappApi, type WaState } from '@/lib/data';
+import { countContacts, fetchContactRow, fetchContacts, fetchLabels, markContacted, whatsappApi, type WaState } from '@/lib/data';
 import { applyTemplate, waLink } from '@/lib/format';
-import type { ContactFilters, ContactRow, ContactStatus, Label } from '@/lib/types';
+import type { ContactFilters, ContactRow, Label, Stage } from '@/lib/types';
 
 const TEMPLATE_KEY = 'crm.template';
 const DEFAULT_TEMPLATE = 'Hola {nombre}, ¿cómo estás? Ingresó una propiedad que te puede interesar: ';
@@ -38,7 +38,8 @@ function dedupe(rows: ContactRow[]): ContactRow[] {
 
 /** ¿La fila cumple los filtros de estado y etiquetas? (la búsqueda de texto la resuelve el servidor) */
 function matchesStructured(row: ContactRow, f: ContactFilters): boolean {
-  if (f.status && row.status !== f.status) return false;
+  if (f.stages.length && !f.stages.includes(row.stage)) return false;
+  if (f.unnamed && row.has_name) return false;
   const ids = new Set(row.labels.map((l) => l.id));
   return f.labelIds.every((id) => ids.has(id));
 }
@@ -52,7 +53,10 @@ function matchesText(row: ContactRow, query: string): boolean {
 export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [labels, setLabels] = useState<Label[]>([]);
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
-  const [status, setStatus] = useState<ContactStatus | null>(null);
+  const [stages, setStages] = useState<Stage[]>([]);
+  const [unnamed, setUnnamed] = useState(false);
+  const [pageSize, setPageSize] = useState(50);
+  const [matchCount, setMatchCount] = useState<number | null>(null);
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState<ContactRow[]>([]);
@@ -69,13 +73,15 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [toast, setToast] = useState('');
 
   const filters = useMemo<ContactFilters>(
-    () => ({ labelIds: selectedLabelIds, query, status }),
-    [selectedLabelIds, query, status],
+    () => ({ labelIds: selectedLabelIds, query, stages, unnamed }),
+    [selectedLabelIds, query, stages, unnamed],
   );
 
   const filtersRef = useRef(filters);
   const rowsRef = useRef(rows);
   const hasMoreRef = useRef(hasMore);
+  const pageSizeRef = useRef(pageSize);
+  pageSizeRef.current = pageSize;
   const loadingRef = useRef(false);
   const reqId = useRef(0);
   rowsRef.current = rows;
@@ -123,10 +129,10 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
     try {
       const last = rowsRef.current[rowsRef.current.length - 1];
       const cursor = !reset && last ? { ts: last.last_interaction_at, id: last.id } : null;
-      const data = await fetchContacts(filtersRef.current, cursor);
+      const data = await fetchContacts(filtersRef.current, cursor, pageSizeRef.current);
       if (id !== reqId.current) return;
       setRows((prev) => (reset ? data : dedupe([...prev, ...data])));
-      setHasMore(data.length === PAGE_SIZE);
+      setHasMore(data.length === pageSizeRef.current);
     } catch (e) {
       if (id === reqId.current) setError((e as Error).message);
     } finally {
@@ -142,7 +148,17 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
     setHasMore(true);
     hasMoreRef.current = true;
     loadPage(true);
-  }, [filters, loadPage]);
+  }, [filters, pageSize, loadPage]);
+
+  // Total de resultados con los filtros actuales (lo cuenta la base, no el navegador)
+  const refreshCount = useCallback(() => {
+    countContacts(filtersRef.current)
+      .then(setMatchCount)
+      .catch(() => setMatchCount(null));
+  }, []);
+  useEffect(() => {
+    refreshCount();
+  }, [filters, refreshCount]);
 
   const loadTotal = useCallback(async () => {
     const { count } = await supabase().from('contacts').select('id', { count: 'exact', head: true });
@@ -219,6 +235,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
         // Muchos cambios juntos (ej. una importación): se recarga la primera página
         loadPage(true);
         loadTotal();
+        refreshCount();
         return;
       }
       for (const id of ids) await refreshRow(id);
@@ -252,7 +269,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       if (timer) clearTimeout(timer);
       db.removeChannel(channel);
     };
-  }, [loadPage, loadTotal, refreshRow, reloadLabels]);
+  }, [loadPage, loadTotal, refreshRow, reloadLabels, refreshCount]);
 
   // ---------------- Botón "Escribir" ----------------
   const handleWrite = useCallback(
@@ -298,6 +315,12 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           >
             <FileUp className="h-4 w-4" /> Importar CSV / Pegar lista
           </button>
+          <a
+            href="/estadisticas"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+          >
+            <BarChart3 className="h-4 w-4" /> Métricas
+          </a>
           <button
             onClick={() => setShowWa(true)}
             className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
@@ -318,6 +341,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
               loadPage(true);
               reloadLabels();
               loadTotal();
+            refreshCount();
             }}
             className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
             aria-label="Actualizar"
@@ -341,8 +365,11 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       <Filters
         query={queryInput}
         onQuery={setQueryInput}
-        status={status}
-        onStatus={setStatus}
+        stages={stages}
+        onToggleStage={(st) => setStages((prev) => (prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st]))}
+        onClearStages={() => setStages([])}
+        unnamed={unnamed}
+        onUnnamed={setUnnamed}
         labels={labels}
         selectedLabelIds={selectedLabelIds}
         onToggleLabel={toggleLabel}
@@ -358,10 +385,31 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
         </div>
       )}
 
-      <p className="px-1 text-xs text-slate-500">
-        {rows.length} {rows.length === 1 ? 'contacto' : 'contactos'} en pantalla
-        {hasMore && rows.length > 0 ? ' (bajá para ver más)' : ''}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+        <span>
+          {matchCount !== null ? (
+            <>
+              <b className="text-slate-700">{matchCount.toLocaleString('es-AR')}</b> {matchCount === 1 ? 'resultado' : 'resultados'} ·{' '}
+            </>
+          ) : null}
+          {rows.length.toLocaleString('es-AR')} en pantalla
+          {hasMore && rows.length > 0 ? ' (bajá para ver más)' : ''}
+        </span>
+        <label className="flex items-center gap-1.5">
+          Cargar de a
+          <select
+            value={pageSize}
+            onChange={(e) => setPageSize(Number(e.target.value))}
+            className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
+          >
+            {[50, 100, 250, 1000].map((n) => (
+              <option key={n} value={n}>
+                {n === 1000 ? 'Todos (hasta 1.000)' : n}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
       <ContactList
         rows={rows}
@@ -384,6 +432,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
             setRows((prev) => prev.filter((r) => r.id !== id));
             setSelectedId(null);
             loadTotal();
+            refreshCount();
             setToast('Contacto eliminado');
           }}
           onLabelCreated={addLabelLocal}
@@ -399,6 +448,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
             setShowNew(false);
             refreshRow(id);
             loadTotal();
+            refreshCount();
             setToast('Contacto guardado');
           }}
           onOpenExisting={(id) => {
@@ -416,6 +466,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           onDone={() => {
             loadPage(true);
             loadTotal();
+            refreshCount();
           }}
         />
       )}
@@ -428,6 +479,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
             loadPage(true);
             reloadLabels();
             loadTotal();
+            refreshCount();
           }}
         />
       )}

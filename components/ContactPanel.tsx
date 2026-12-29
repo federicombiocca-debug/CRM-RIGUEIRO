@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Copy, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, Copy, History, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
 import LabelChip from './LabelChip';
 import { formatPhone } from '@/lib/phone';
 import { dateTime, relativeDay } from '@/lib/format';
+import { supabase } from '@/lib/supabase';
 import {
   addNote,
+  fetchMessages,
   createLabel,
   deleteContact,
   deleteNote,
@@ -16,7 +18,18 @@ import {
   setContactLabel,
   updateContact,
 } from '@/lib/data';
-import { STATUSES, STATUS_LABEL, type Contact, type ContactStatus, type Label, type Note } from '@/lib/types';
+import {
+  CHANNELS,
+  CHANNEL_LABEL,
+  STAGES,
+  STAGE_LABEL,
+  type Channel,
+  type Contact,
+  type Label,
+  type Message,
+  type Note,
+  type Stage,
+} from '@/lib/types';
 
 export interface WriteTarget {
   id: string;
@@ -45,6 +58,9 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [msgLoading, setMsgLoading] = useState(false);
+  const [msgMore, setMsgMore] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +80,46 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
       cancelled = true;
     };
   }, [contactId]);
+
+  // Historial de la conversación (últimos 50, con "ver anteriores") + mensajes nuevos en vivo
+  useEffect(() => {
+    let cancelled = false;
+    setMessages([]);
+    setMsgLoading(true);
+    fetchMessages(contactId, null, 50)
+      .then((m) => {
+        if (cancelled) return;
+        setMessages(m);
+        setMsgMore(m.length === 50);
+      })
+      .catch(() => undefined)
+      .finally(() => !cancelled && setMsgLoading(false));
+
+    const ch = supabase()
+      .channel(`msgs-${contactId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `contact_id=eq.${contactId}` }, (p) => {
+        const m = p.new as Message;
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev].sort((a, b) => b.ts.localeCompare(a.ts))));
+      })
+      .subscribe();
+    return () => {
+      cancelled = true;
+      supabase().removeChannel(ch);
+    };
+  }, [contactId]);
+
+  async function loadOlder() {
+    const last = messages[messages.length - 1];
+    if (!last) return;
+    setMsgLoading(true);
+    try {
+      const older = await fetchMessages(contactId, last.ts, 50);
+      setMessages((prev) => [...prev, ...older.filter((o) => !prev.some((p) => p.id === o.id))]);
+      setMsgMore(older.length === 50);
+    } finally {
+      setMsgLoading(false);
+    }
+  }
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -94,11 +150,20 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
     });
   }
 
-  async function changeStatus(status: ContactStatus) {
-    if (!contact || status === contact.status) return;
+  async function changeStage(stage: Stage) {
+    if (!contact || stage === contact.stage) return;
     await run(async () => {
-      await updateContact(contact.id, { status });
-      setContact({ ...contact, status });
+      await updateContact(contact.id, { stage });
+      setContact({ ...contact, stage });
+      onChanged(contact.id);
+    });
+  }
+
+  async function changeChannel(channel: Channel) {
+    if (!contact || channel === contact.channel) return;
+    await run(async () => {
+      await updateContact(contact.id, { channel });
+      setContact({ ...contact, channel });
       onChanged(contact.id);
     });
   }
@@ -223,20 +288,36 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
               </div>
             </div>
 
-            {/* Estado */}
-            <div>
-              <h3 className="mb-2 text-xs font-medium text-slate-500">Estado</h3>
-              <div className="flex rounded-lg bg-slate-100 p-1 text-sm">
-                {STATUSES.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => changeStatus(s)}
-                    className={`flex-1 rounded-md px-3 py-1 ${contact.status === s ? 'bg-white font-medium shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
-                  >
-                    {STATUS_LABEL[s]}
-                  </button>
-                ))}
+            {/* Etapa y origen */}
+            <div className="space-y-3">
+              <div>
+                <h3 className="mb-2 text-xs font-medium text-slate-500">Etapa</h3>
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+                  {STAGES.map((st) => (
+                    <button
+                      key={st}
+                      onClick={() => changeStage(st)}
+                      className={`rounded-md px-2 py-1 ${contact.stage === st ? 'bg-white font-medium shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                      {STAGE_LABEL[st]}
+                    </button>
+                  ))}
+                </div>
               </div>
+              <label className="block text-xs font-medium text-slate-500">
+                Origen del lead
+                <select
+                  value={contact.channel}
+                  onChange={(e) => changeChannel(e.target.value as Channel)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-normal text-slate-800"
+                >
+                  {CHANNELS.map((c) => (
+                    <option key={c} value={c}>
+                      {CHANNEL_LABEL[c]}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             {/* Etiquetas */}
@@ -305,6 +386,46 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                   </li>
                 ))}
               </ul>
+            </div>
+
+            {/* Conversación */}
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <History className="h-3.5 w-3.5" /> Conversación registrada
+              </h3>
+              {messages.length === 0 && !msgLoading && (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                  Todavía no hay mensajes registrados con este contacto. Los nuevos aparecen acá solos.
+                </p>
+              )}
+              <ol className="thin-scroll max-h-80 space-y-2 overflow-y-auto pr-1">
+                {messages.map((m) => {
+                  const out = m.direction === 'outbound';
+                  return (
+                    <li key={m.id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
+                      <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${out ? 'bg-green-50 text-slate-800' : 'bg-slate-100 text-slate-800'}`}>
+                        <p className="whitespace-pre-wrap break-words">
+                          {m.body || (m.media_type ? `[${m.media_type}]` : <span className="italic text-slate-400">(sin texto)</span>)}
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
+                          {out ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownLeft className="h-3 w-3" />}
+                          {out ? 'Vos' : 'Cliente'} · {dateTime(m.ts)}
+                        </p>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+              {msgLoading && (
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Cargando…
+                </p>
+              )}
+              {msgMore && !msgLoading && (
+                <button onClick={loadOlder} className="mt-2 text-xs text-slate-600 underline hover:text-slate-900">
+                  Ver mensajes anteriores
+                </button>
+              )}
             </div>
 
             {/* Datos */}

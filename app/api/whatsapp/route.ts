@@ -167,12 +167,18 @@ async function importChats() {
     if (!error) labelCount++;
   }
 
-  // 2) Nombres de WhatsApp
+  // 2) Nombres de WhatsApp y números ocultos que Evolution ya conoce
   const names = new Map<string, string>();
+  const lidToPhone = new Map<string, string>();
   for (const c of asList(contactsRaw)) {
     const jid = c?.remoteJid ?? c?.id;
     const n = c?.pushName ?? c?.name;
     if (jid && n) names.set(jid, String(n));
+    const vals = [c?.remoteJid, c?.id, c?.lid, c?.phoneNumber, c?.remoteJidAlt, c?.jid]
+      .filter((v: unknown): v is string => typeof v === 'string' && v.length > 0);
+    const lidVal = vals.find((v) => v.endsWith('@lid'));
+    const phoneVal = vals.map((v) => jidToPhone(v)).find(Boolean);
+    if (lidVal && phoneVal) lidToPhone.set(lidVal, phoneVal);
   }
 
   // 3) Chats individuales → filas para importar
@@ -206,7 +212,9 @@ async function importChats() {
     const alt: string | undefined = c?.remoteJidAlt ?? c?.lastMessage?.key?.remoteJidAlt ?? c?.lastMessage?.key?.senderPn;
     const phone = jidToPhone(jid) ?? jidToPhone(alt);
     const lid = jid.endsWith('@lid') ? jid.split('@')[0] : alt?.endsWith('@lid') ? alt.split('@')[0] : null;
+    const known = jid.endsWith('@lid') ? lidToPhone.get(jid) : undefined;
     if (phone) addRow(c, jid, phone, lid);
+    else if (known) addRow(c, jid, known, lid);
     else if (jid.endsWith('@lid')) pendingLid.push({ c, jid });
   }
 
@@ -232,6 +240,7 @@ async function importChats() {
   };
 
   let unresolved = 0;
+  const stillPending: { lid: string; name: string | null; ts: string | null; labels: string[] }[] = [];
   let next = 0;
   const worker = async () => {
     while (next < pendingLid.length) {
@@ -244,7 +253,15 @@ async function importChats() {
       if (phone) {
         resolvedFromMessages++;
         addRow(item.c, item.jid, phone, item.jid.split('@')[0]);
-      } else unresolved++;
+      } else {
+        unresolved++;
+        stillPending.push({
+          lid: item.jid.split('@')[0],
+          name: names.get(item.jid) ?? item.c?.pushName ?? item.c?.name ?? null,
+          ts: toIso(item.c?.updatedAt ?? item.c?.lastMessage?.messageTimestamp ?? null),
+          labels: Array.isArray(item.c?.labels) ? item.c.labels.map((x: any) => String(x?.id ?? x?.labelId ?? x)) : [],
+        });
+      }
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
@@ -255,7 +272,70 @@ async function importChats() {
     if (error) throw new EvoError(500, `Error al guardar en Supabase: ${error.message}. ¿Ejecutaste el SQL nuevo (whatsapp.sql)?`);
     imported += Number(data ?? 0);
   }
-  return { imported, labels: labelCount, found: rows.length, totalChats: chatsRaw.length, groups, resolvedFromMessages, unresolved };
+  // 5) Chats sin número: quedan en espera con su nombre y etiquetas.
+  //    Cuando esa persona escriba (o WhatsApp revele el número) se crean solos, ya etiquetados.
+  let pendingSaved = 0;
+  for (let i = 0; i < stillPending.length; i += 300) {
+    const { error } = await db.rpc('wa_save_pending', { p_rows: stillPending.slice(i, i + 300) });
+    if (!error) pendingSaved += stillPending.slice(i, i + 300).length;
+  }
+
+  // 6) Historial: últimos mensajes de cada chat con número (para la línea de tiempo)
+  let historyMessages = 0;
+  const byPhone = new Map<string, string>(); // phone -> jid a consultar
+  for (const c of chatsRaw) {
+    const jid: string | undefined = c?.remoteJid ?? c?.id;
+    if (!jid || /@(g\.us|broadcast|newsletter)$/.test(jid)) continue;
+    const alt: string | undefined = c?.remoteJidAlt ?? c?.lastMessage?.key?.remoteJidAlt ?? c?.lastMessage?.key?.senderPn;
+    const phone = jidToPhone(jid) ?? jidToPhone(alt) ?? (jid.endsWith('@lid') ? lidToPhone.get(jid) : undefined);
+    if (phone && seen.has(phone) && !byPhone.has(phone)) byPhone.set(phone, jid);
+  }
+  const jobs = [...byPhone.entries()];
+  let j = 0;
+  const histWorker = async () => {
+    while (j < jobs.length) {
+      const [phone, jid] = jobs[j++];
+      if (Date.now() - started > 260_000) continue;
+      try {
+        const res = await evo<any>(`/chat/findMessages/${inst}`, {
+          method: 'POST',
+          body: JSON.stringify({ where: { key: { remoteJid: jid } }, page: 1, offset: 30 }),
+        });
+        const msgs = asList(res?.messages ?? res)
+          .map((m: any) => {
+            const msg = m?.message ?? {};
+            const inner = msg.ephemeralMessage?.message ?? msg.viewOnceMessage?.message ?? msg;
+            const body =
+              inner.conversation ?? inner.extendedTextMessage?.text ?? inner.imageMessage?.caption ??
+              inner.videoMessage?.caption ?? inner.documentMessage?.caption ?? null;
+            const media = inner.imageMessage ? 'imagen' : inner.audioMessage ? 'audio' : inner.videoMessage ? 'video'
+              : inner.documentMessage ? 'documento' : inner.stickerMessage ? 'sticker' : null;
+            if (!m?.key?.id || (!body && !media)) return null;
+            return { phone, id: String(m.key.id), from_me: Boolean(m.key.fromMe), ts: toIso(m.messageTimestamp), body, media };
+          })
+          .filter(Boolean);
+        if (msgs.length) {
+          const { data, error } = await db.rpc('wa_import_messages', { p_rows: msgs });
+          if (!error) historyMessages += Number(data ?? 0);
+        }
+      } catch {
+        /* chat sin mensajes guardados */
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, histWorker));
+
+  return {
+    imported,
+    labels: labelCount,
+    found: rows.length,
+    totalChats: chatsRaw.length,
+    groups,
+    resolvedFromMessages,
+    unresolved,
+    pendingSaved,
+    historyMessages,
+  };
 }
 
 // ------------------------------------------------------------------
