@@ -153,7 +153,8 @@ export async function fetchAllTokko(): Promise<{ items: TokkoItem[]; debug: Tokk
     for (const p of objects) {
       const st = String(p?.status ?? 'sin dato');
       debug.estados[st] = (debug.estados[st] ?? 0) + 1;
-      if (p?.deleted_at) {
+      // "deleted_at" solo cuenta si la propiedad NO figura como disponible (status 2)
+      if (p?.deleted_at && Number(p?.status) !== 2 && !Number.isNaN(Date.parse(String(p.deleted_at)))) {
         debug.descartadas_baja++;
         continue;
       }
