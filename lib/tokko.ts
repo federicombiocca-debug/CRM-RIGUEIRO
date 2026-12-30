@@ -3,7 +3,7 @@
  * Convierte cada propiedad de Tokko al formato de la tabla "properties" del CRM.
  */
 
-export const TOKKO_KEY = process.env.TOKKO_API_KEY ?? '';
+export const TOKKO_KEY = (process.env.TOKKO_API_KEY ?? '').trim().replace(/^key=/i, '');
 const BASE = (process.env.TOKKO_API_URL || 'https://www.tokkobroker.com/api/v1').replace(/\/+$/, '');
 const PAGE = 50;
 const MAX_PAGES = 60; // hasta 3.000 propiedades
@@ -88,30 +88,84 @@ export function mapProperty(p: any): TokkoItem | null {
   };
 }
 
+export interface TokkoDebug {
+  http: number[];
+  total_count: number | null;
+  recibidas: number;
+  descartadas_baja: number;
+  no_disponibles: number;
+  estados: Record<string, number>;
+  sin_lang: boolean;
+}
+
+async function getPage(offset: number, withLang: boolean): Promise<{ status: number; body: any }> {
+  const url =
+    `${BASE}/property/?key=${encodeURIComponent(TOKKO_KEY)}&format=json&limit=${PAGE}&offset=${offset}` +
+    (withLang ? '&lang=es_ar' : '');
+  const res = await fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' });
+  if (res.status === 401 || res.status === 403) throw new Error('Tokko rechazó la API key (revisá TOKKO_API_KEY en Vercel)');
+  if (!res.ok) throw new Error(`Tokko respondió ${res.status}`);
+  const text = await res.text();
+  try {
+    return { status: res.status, body: JSON.parse(text) };
+  } catch {
+    throw new Error(`Tokko no devolvió datos válidos: ${text.slice(0, 120)}`);
+  }
+}
+
 /** Trae todas las propiedades disponibles (publicadas) de la cuenta de Tokko */
-export async function fetchAllTokko(): Promise<TokkoItem[]> {
+export async function fetchAllTokko(): Promise<{ items: TokkoItem[]; debug: TokkoDebug }> {
   if (!TOKKO_KEY) throw new Error('Falta TOKKO_API_KEY en Vercel');
+  const debug: TokkoDebug = { http: [], total_count: null, recibidas: 0, descartadas_baja: 0, no_disponibles: 0, estados: {}, sin_lang: false };
+
+  let withLang = true;
+  const first = await getPage(0, true);
+  let firstBody = first.body;
+  debug.http.push(first.status);
+  const objs0 = Array.isArray(firstBody?.objects) ? firstBody.objects : [];
+  if (!objs0.length) {
+    // Algunas cuentas no responden con el idioma: se reintenta sin él
+    const retry = await getPage(0, false);
+    debug.http.push(retry.status);
+    if (Array.isArray(retry.body?.objects) && retry.body.objects.length) {
+      firstBody = retry.body;
+      withLang = false;
+      debug.sin_lang = true;
+    }
+  }
+
   const out: TokkoItem[] = [];
   const all: TokkoItem[] = [];
-  let total = Infinity;
-  for (let page = 0; page < MAX_PAGES && page * PAGE < total; page++) {
-    const url = `${BASE}/property/?key=${encodeURIComponent(TOKKO_KEY)}&format=json&lang=es_ar&limit=${PAGE}&offset=${page * PAGE}`;
-    const res = await fetch(url, { headers: { accept: 'application/json' }, cache: 'no-store' });
-    if (res.status === 401 || res.status === 403) throw new Error('Tokko rechazó la API key (revisá TOKKO_API_KEY)');
-    if (!res.ok) throw new Error(`Tokko respondió ${res.status}`);
-    const body: any = await res.json();
+  let total = Number(firstBody?.meta?.total_count ?? 0);
+  debug.total_count = Number.isFinite(total) ? total : null;
+
+  let body: any = firstBody;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    if (page > 0) {
+      if (page * PAGE >= total) break;
+      const r = await getPage(page * PAGE, withLang);
+      debug.http.push(r.status);
+      body = r.body;
+    }
     const objects: any[] = Array.isArray(body?.objects) ? body.objects : Array.isArray(body) ? body : [];
-    total = Number(body?.meta?.total_count ?? objects.length);
+    if (!total && Array.isArray(body)) total = objects.length;
+    debug.recibidas += objects.length;
     for (const p of objects) {
-      if (p?.deleted_at) continue;
+      const st = String(p?.status ?? 'sin dato');
+      debug.estados[st] = (debug.estados[st] ?? 0) + 1;
+      if (p?.deleted_at) {
+        debug.descartadas_baja++;
+        continue;
+      }
       const m = mapProperty(p);
       if (!m) continue;
       all.push(m);
-      // Solo las disponibles: Tokko marca con status 2 las activas (si no viene, se toma como activa)
+      // Disponibles: status 2 en Tokko (si no viene el dato, se toma como disponible)
       if (p?.status === undefined || p?.status === null || Number(p.status) === 2) out.push(m);
+      else debug.no_disponibles++;
     }
     if (!objects.length) break;
   }
   // Si el criterio de "disponible" no coincide con esta cuenta, se usan todas las que devuelve la API
-  return out.length ? out : all;
+  return { items: out.length ? out : all, debug };
 }

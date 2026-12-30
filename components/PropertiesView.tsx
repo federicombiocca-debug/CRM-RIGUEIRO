@@ -86,8 +86,14 @@ export default function PropertiesView() {
       setError(`Tokko: ${r.error}`);
       return;
     }
+    const d = r.debug;
+    const diag =
+      d && !r.total
+        ? ` Diagnóstico: Tokko informa ${d.total_count ?? '?'} · recibidas ${d.recibidas} · dadas de baja ${d.descartadas_baja} · ` +
+          `estados ${Object.entries(d.estados).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'} · respuestas ${d.http.join('/')}.`
+        : '';
     setNotice(
-      `Tokko: ${r.total ?? 0} publicadas · ${r.nuevas ?? 0} nuevas · ${r.actualizadas ?? 0} con cambios · ${r.archivadas ?? 0} archivadas (ya no están en Tokko).`,
+      `Tokko: ${r.total ?? 0} publicadas · ${r.nuevas ?? 0} nuevas · ${r.actualizadas ?? 0} con cambios · ${r.archivadas ?? 0} archivadas (ya no están en Tokko).${diag}`,
     );
     setTokko({ ...r, ran_at: new Date().toISOString() });
     loadList();

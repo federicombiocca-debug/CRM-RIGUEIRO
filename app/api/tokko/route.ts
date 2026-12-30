@@ -18,13 +18,16 @@ async function sync() {
   }
   const db = adminDb();
   try {
-    const items = await fetchAllTokko();
+    const { items, debug } = await fetchAllTokko();
+    if (!items.length) {
+      return NextResponse.json({ total: 0, nuevas: 0, actualizadas: 0, archivadas: 0, debug });
+    }
     const { data, error } = await db.rpc('tokko_sync', { p_items: items });
     if (error) {
       const msg = /tokko_sync|PGRST202/i.test(error.message) ? 'Falta ejecutar v6.sql en Supabase.' : error.message;
       return NextResponse.json({ error: msg }, { status: 500 });
     }
-    return NextResponse.json(data);
+    return NextResponse.json({ ...(data as object), debug });
   } catch (e) {
     const msg = (e as Error).message || 'Error desconocido';
     await db.rpc('tokko_log_error', { p_error: msg });

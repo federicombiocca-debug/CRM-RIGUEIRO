@@ -537,6 +537,15 @@ export interface TokkoResult {
   archivadas?: number;
   total?: number;
   error?: string;
+  debug?: {
+    http: number[];
+    total_count: number | null;
+    recibidas: number;
+    descartadas_baja: number;
+    no_disponibles: number;
+    estados: Record<string, number>;
+    sin_lang: boolean;
+  };
 }
 
 export async function syncTokko(): Promise<TokkoResult> {
