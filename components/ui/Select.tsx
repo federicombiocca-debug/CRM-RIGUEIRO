@@ -33,7 +33,7 @@ export default function Select<T extends string | number>({
           className={cn(
             'inline-flex w-full items-center justify-between gap-2 rounded-md bg-white px-2.5 text-left text-ink ring-1 ring-inset ring-line-strong transition-shadow hover:ring-[rgb(15_23_42/0.22)]',
             size === 'sm' ? 'h-7 text-[12.5px]' : 'h-8 text-[13px]',
-            open && 'ring-2 ring-brand-400',
+            open && 'ring-2 ring-blue-500/40',
             className,
           )}
         >

@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { cn } from './cn';
 
-type Tone = 'neutral' | 'brand' | 'ok' | 'warn' | 'bad' | 'info';
+type Tone = 'neutral' | 'brand' | 'ok' | 'warn' | 'bad' | 'info' | 'blue' | 'emerald';
 const TONE: Record<Tone, string> = {
-  neutral: 'bg-sunken text-ink-2',
-  brand: 'bg-brand-50 text-brand-800',
+  neutral: 'bg-slate-100 text-slate-600',
+  brand: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200/70',
+  blue: 'bg-blue-50 text-blue-700 ring-1 ring-inset ring-blue-200/70',
+  emerald: 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80',
   ok: 'bg-ok-soft text-ok',
   warn: 'bg-warn-soft text-warn',
   bad: 'bg-bad-soft text-bad',

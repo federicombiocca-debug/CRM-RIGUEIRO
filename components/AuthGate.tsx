@@ -142,7 +142,7 @@ function LoginScreen({
             onBlur={() => setTouched(true)}
             aria-invalid={touched && !emailOk}
             className={`mt-1.5 h-9 w-full rounded-md bg-white px-3 text-[13.5px] outline-none ring-1 ring-inset transition-shadow placeholder:text-ink-4 focus:ring-2 ${
-              touched && email && !emailOk ? 'ring-bad/60 focus:ring-bad/60' : 'ring-line-strong focus:ring-brand-400'
+              touched && email && !emailOk ? 'ring-bad/60 focus:ring-bad/60' : 'ring-line-strong focus:ring-blue-500/40'
             }`}
             placeholder="nombre@rigueiro.com"
           />
@@ -159,7 +159,7 @@ function LoginScreen({
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="h-9 w-full rounded-md bg-white pl-3 pr-10 text-[13.5px] outline-none ring-1 ring-inset ring-line-strong transition-shadow focus:ring-2 focus:ring-brand-400"
+              className="h-9 w-full rounded-md bg-white pl-3 pr-10 text-[13.5px] outline-none ring-1 ring-inset ring-line-strong transition-shadow focus:ring-2 focus:ring-blue-500/40"
             />
             <button
               type="button"
@@ -187,7 +187,7 @@ function LoginScreen({
           <button
             type="submit"
             disabled={busy || !emailOk || !password}
-            className="mt-5 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-brand-900 text-[13.5px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] transition-[background-color,transform,opacity] duration-150 hover:bg-brand-800 active:scale-[0.985] disabled:opacity-50"
+            className="mt-5 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-accent text-[13.5px] font-medium text-white shadow-[var(--shadow-cta)] transition-[background-color,transform,opacity] duration-150 hover:bg-accent-hover active:scale-[0.985] disabled:opacity-50"
           >
             <AnimatePresence mode="wait" initial={false}>
               {busy ? (

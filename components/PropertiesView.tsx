@@ -29,7 +29,8 @@ import {
 } from '@/lib/data';
 import { applyTemplate, dateTime, defaultPropertyMessage, labelColor, money, relativeDay, roomsText, searchSummary, waLink } from '@/lib/format';
 import { formatPhone } from '@/lib/phone';
-import { PROP_TYPE_LABEL, STAGE_COLOR, STAGE_LABEL, type MatchRow, type Property } from '@/lib/types';
+import { niceName, tint } from '@/lib/visual';
+import { PROP_TYPE_LABEL, STAGE_COLOR, STAGE_LABEL, STAGE_PILL, type MatchRow, type Property } from '@/lib/types';
 
 const RECENT_DAYS = 3;
 const BATCH_WARN = 20;
@@ -61,8 +62,15 @@ function Thumb({ p, size = 'md' }: { p: Property; size?: 'md' | 'lg' }) {
 }
 
 function Name({ r }: { r: MatchRow }) {
-  if (r.has_name) return <span className="truncate font-medium text-ink">{r.display_name}</span>;
-  return <span className="truncate italic text-ink-3">{r.display_name !== r.phone ? r.display_name : 'Sin nombre'}</span>;
+  if (r.has_name) return <span className="truncate font-semibold text-slate-900">{niceName(r.display_name)}</span>;
+  if (r.display_name && r.display_name !== r.phone)
+    return (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="truncate font-semibold text-slate-900">{niceName(r.display_name)}</span>
+        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-px text-[10.5px] font-medium text-slate-500">No agendado</span>
+      </span>
+    );
+  return <span className="truncate italic text-slate-400">Sin nombre</span>;
 }
 
 export default function PropertiesView() {
@@ -241,7 +249,7 @@ export default function PropertiesView() {
       onSync={runTokko}
       syncLabel="Traer de Tokko"
       primary={
-        <Button size="sm" variant="secondary" className="bg-white" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setForm({ open: true, edit: null })}>
+        <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setForm({ open: true, edit: null })}>
           <span className="hidden sm:inline">Nueva propiedad</span>
         </Button>
       }
@@ -251,7 +259,7 @@ export default function PropertiesView() {
         <div>
           <h1 className="tight text-[22px] font-semibold text-ink">Propiedades</h1>
           <p className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-ink-3">
-            <span className={cn('h-1.5 w-1.5 rounded-full', tokko?.error ? 'bg-bad' : tokko?.ran_at ? 'bg-ok' : 'bg-ink-4')} />
+            <span className={cn('h-2 w-2 rounded-full ring-2', tokko?.error ? 'bg-rose-500 ring-rose-100' : tokko?.ran_at ? 'bg-emerald-500 ring-emerald-100' : 'bg-slate-400 ring-slate-200')} />
             {tokko?.ran_at ? (
               <>
                 Tokko sincronizado <span className="num">{dateTime(tokko.ran_at)}</span>
@@ -268,7 +276,7 @@ export default function PropertiesView() {
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
             Ver archivadas
           </label>
-          <Button size="md" variant="secondary" onClick={runTokko} disabled={syncing} icon={<RefreshCw className={cn('h-3.5 w-3.5', syncing && 'spin')} />}>
+          <Button size="md" variant="sky" onClick={runTokko} disabled={syncing} icon={<RefreshCw className={cn('h-3.5 w-3.5', syncing && 'spin')} />}>
             {syncing ? 'Sincronizando…' : 'Traer de Tokko'}
           </Button>
         </div>
@@ -283,7 +291,7 @@ export default function PropertiesView() {
       </AnimatePresence>
 
       {/* Vista dividida */}
-      <div className="mb-4 grid min-h-0 flex-1 overflow-hidden rounded-lg bg-white ring-1 ring-line md:grid-cols-[340px_1fr]">
+      <div className="card mb-4 grid min-h-0 flex-1 overflow-hidden rounded-xl md:grid-cols-[340px_1fr]">
         {/* Lista */}
         <aside className="thin-scroll min-h-0 overflow-y-auto border-b border-line md:border-b-0 md:border-r">
           {loadingList ? (
@@ -325,7 +333,7 @@ export default function PropertiesView() {
                       }}
                       className="relative flex w-full gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-sunken/70"
                     >
-                      {on && <motion.span layoutId="prop-selected" transition={SPRING} className="absolute inset-0 rounded-md bg-brand-50 ring-1 ring-inset ring-brand-100" />}
+                      {on && <motion.span layoutId="prop-selected" transition={SPRING} className="absolute inset-0 rounded-md border-l-2 border-accent bg-blue-50/70 ring-1 ring-inset ring-blue-100" />}
                       <span className="relative">
                         <Thumb p={p} />
                       </span>
@@ -415,7 +423,7 @@ export default function PropertiesView() {
                   <p className="micro">Mensaje para los clientes</p>
                   <button
                     onClick={insertName}
-                    className="inline-flex h-6 items-center rounded-full bg-brand-50 px-2 text-[11.5px] font-medium text-brand-800 ring-1 ring-inset ring-brand-100 transition-colors hover:bg-brand-100"
+                    className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2 text-[11.5px] font-medium text-blue-700 ring-1 ring-inset ring-blue-200 transition-colors hover:bg-blue-100"
                     title="Se reemplaza por el nombre de cada cliente"
                   >
                     + nombre
@@ -450,7 +458,7 @@ export default function PropertiesView() {
                         {hiddenRecent > 0 && <span className="num text-ink-4">({hiddenRecent})</span>}
                       </label>
                     </Tooltip>
-                    <Button size="sm" variant="primary" disabled={!pending.length} onClick={() => setQueue(pending)} icon={<MessageCircle className="h-3.5 w-3.5" />}>
+                    <Button size="sm" variant="wa" disabled={!pending.length} onClick={() => setQueue(pending)} icon={<MessageCircle className="h-3.5 w-3.5" />}>
                       Enviar uno por uno
                     </Button>
                   </div>
@@ -493,7 +501,7 @@ export default function PropertiesView() {
                           initial={i < 12 ? { opacity: 0, y: 3 } : false}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ ...BASE, delay: i < 12 ? i * 0.022 : 0 }}
-                          className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-5 py-2.5 transition-colors hover:bg-[#fafbfc] md:grid-cols-[minmax(180px,1.2fr)_110px_minmax(0,1.4fr)_auto]"
+                          className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-5 py-2.5 transition-colors hover:bg-[#fafbfc] md:grid-cols-[minmax(180px,1.2fr)_140px_minmax(0,1.4fr)_auto]"
                         >
                           <div className="min-w-0">
                             <p className="flex items-center gap-2 text-[13.5px]">
@@ -502,14 +510,13 @@ export default function PropertiesView() {
                             </p>
                             <p className="num font-mono text-[11.5px] text-ink-3">{formatPhone(r.phone)}</p>
                           </div>
-                          <span className="hidden items-center gap-1.5 text-[12px] text-ink-2 md:inline-flex">
+                          <span className={cn('hidden h-6 w-fit items-center gap-1.5 whitespace-nowrap rounded-full border px-2 text-[12px] font-medium md:inline-flex', STAGE_PILL[r.stage])}>
                             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: STAGE_COLOR[r.stage] }} />
                             {STAGE_LABEL[r.stage]}
                           </span>
                           <div className="hidden min-w-0 items-center gap-1 md:flex">
                             {r.labels.slice(0, 3).map((l) => (
-                              <span key={l.id} className="inline-flex h-5 min-w-0 items-center gap-1 rounded bg-sunken px-1.5 text-[11.5px] text-ink-2">
-                                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: labelColor(l.color, l.name) }} />
+                              <span key={l.id} className="inline-flex h-[22px] min-w-0 items-center rounded-md border px-1.5 text-[11.5px] font-medium" style={tint(labelColor(l.color, l.name))}>
                                 <span className="truncate">{l.name}</span>
                               </span>
                             ))}
@@ -521,7 +528,7 @@ export default function PropertiesView() {
                             </span>
                             <button
                               onClick={() => send(r)}
-                              className="inline-flex h-7 items-center gap-1.5 rounded-md bg-white px-2.5 text-[12.5px] font-medium text-ink-2 ring-1 ring-inset ring-line-strong transition-[background-color,color,transform] duration-150 hover:bg-brand-900 hover:text-white hover:ring-brand-900 active:scale-[0.985] group-hover:text-brand-900"
+                              className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-emerald-200/90 bg-emerald-50 px-2.5 text-[12.5px] font-semibold text-emerald-700 transition-[background-color,color,border-color,box-shadow,transform] duration-150 hover:border-emerald-600 hover:bg-emerald-600 hover:text-white hover:shadow-[var(--shadow-wa)] active:scale-[0.98] group-hover:border-emerald-600 group-hover:bg-emerald-600 group-hover:text-white"
                             >
                               <MessageCircle className="h-3.5 w-3.5" /> {r.sent_at ? 'Reenviar' : 'Enviar'}
                             </button>
@@ -621,7 +628,7 @@ function SendQueue({
           <span className="num">Enviados en esta tanda: {sentCount}</span>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-sunken">
-          <motion.div className="h-full rounded-full bg-brand-900" animate={{ width: `${(Math.min(i, rows.length) / rows.length) * 100}%` }} transition={BASE} />
+          <motion.div className="h-full rounded-full bg-wa" animate={{ width: `${(Math.min(i, rows.length) / rows.length) * 100}%` }} transition={BASE} />
         </div>
       </div>
 
@@ -654,7 +661,7 @@ function SendQueue({
             )}
             <div className="flex gap-2">
               <Button
-                variant="primary"
+                variant="wa"
                 className="flex-1"
                 icon={<MessageCircle className="h-4 w-4" />}
                 onClick={() => {

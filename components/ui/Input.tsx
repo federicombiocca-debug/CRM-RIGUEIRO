@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useLayoutEffect, useRef, type InputHTMLAttribute
 import { cn } from './cn';
 
 export const fieldClass =
-  'w-full rounded-md bg-white px-2.5 text-[13px] text-ink ring-1 ring-inset ring-line-strong outline-none transition-[box-shadow] duration-150 placeholder:text-ink-4 hover:ring-[rgb(15_23_42/0.22)] focus:ring-2 focus:ring-brand-400';
+  'w-full rounded-md bg-white px-2.5 text-[13px] text-ink ring-1 ring-inset ring-line-strong outline-none transition-[box-shadow] duration-150 placeholder:text-ink-4 hover:ring-[rgb(15_23_42/0.22)] focus:ring-2 focus:ring-blue-500/40';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...rest }, ref) {
   return <input ref={ref} className={cn(fieldClass, 'h-8', className)} {...rest} />;

@@ -71,10 +71,10 @@ export default function NextActionBox({ at, note, highlight, onSave, onDone }: P
               onChange={(e) => setResult(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && done()}
               placeholder="¿Cómo te fue? (opcional, queda en notas)"
-              className="w-full rounded-md ring-1 ring-inset ring-line-strong px-2.5 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
+              className="w-full rounded-md ring-1 ring-inset ring-line-strong px-2.5 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40"
             />
             <div className="flex gap-2">
-              <button onClick={done} className="rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800">
+              <button onClick={done} className="rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent-hover">
                 Guardar y elegir la siguiente
               </button>
               <button onClick={() => setClosing(false)} className="rounded-md px-2 py-1.5 text-[13px] text-ink-3 hover:text-ink">
@@ -124,21 +124,21 @@ export default function NextActionBox({ at, note, highlight, onSave, onDone }: P
           type="datetime-local"
           value={when}
           onChange={(e) => setWhen(e.target.value)}
-          className="rounded-md ring-1 ring-inset ring-line-strong px-2 py-1.5 text-[13px] tabular-nums outline-none focus:ring-2 focus:ring-brand-400"
+          className="rounded-md ring-1 ring-inset ring-line-strong px-2 py-1.5 text-[13px] tabular-nums outline-none focus:ring-2 focus:ring-blue-500/40"
         />
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && save()}
           placeholder="Qué hacer (ej. llamar, visita 18 hs)"
-          className="min-w-0 flex-1 rounded-md ring-1 ring-inset ring-line-strong px-2.5 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
+          className="min-w-0 flex-1 rounded-md ring-1 ring-inset ring-line-strong px-2.5 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40"
         />
       </div>
       <div className="flex items-center gap-2">
         <button
           onClick={save}
           disabled={!when}
-          className="flex items-center gap-1.5 rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-40"
+          className="flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-40"
         >
           <CalendarClock className="h-4 w-4" /> Agendar
         </button>

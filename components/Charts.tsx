@@ -7,8 +7,8 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as RTo
 import { BASE, EASE } from './ui/motion';
 import { cn } from './ui/cn';
 
-export const SERIES = '#284a64';
-export const SERIES_SOFT = '#c2d1dd';
+export const SERIES = '#2563eb';
+export const SERIES_SOFT = '#bfdbfe';
 
 const fmt = (n: number) => n.toLocaleString('es-AR');
 
@@ -30,7 +30,7 @@ export function ChartCard({
 }) {
   const [asTable, setAsTable] = useState(false);
   return (
-    <section className={cn('rounded-lg bg-white p-5 ring-1 ring-line', className)}>
+    <section className={cn('card rounded-xl p-5', className)}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="tight text-[14px] font-semibold text-ink">{title}</h3>
@@ -153,7 +153,7 @@ export function TimeBars({ data, height = 220, unit = 'consultas', every }: { da
           <RTooltip cursor={{ fill: 'rgb(15 23 42 / 0.03)' }} content={<DarkTooltip />} isAnimationActive={false} wrapperStyle={{ outline: 'none' }} />
           <Bar dataKey="value" name={unit} radius={[4, 4, 0, 0]} maxBarSize={36} animationDuration={600} animationEasing="ease-out">
             {data.map((_, i) => (
-              <Cell key={i} fill={SERIES} fillOpacity={hover === null || hover === i ? 1 : 0.35} style={{ transition: 'fill-opacity 150ms' }} />
+              <Cell key={i} fill={SERIES} fillOpacity={hover === null || hover === i ? 1 : 0.3} style={{ transition: 'fill-opacity 150ms' }} />
             ))}
           </Bar>
         </BarChart>

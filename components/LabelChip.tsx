@@ -16,7 +16,7 @@ export default function LabelChip({ label, active, onClick, small }: Props) {
   const base = `inline-flex max-w-full items-center gap-1.5 rounded whitespace-nowrap transition-colors duration-150 ${
     small ? 'px-1.5 py-px text-[11px]' : 'px-2 py-1 text-[12px]'
   }`;
-  const style = active ? 'bg-brand-900 text-white' : small ? 'bg-sunken text-ink-2' : 'bg-white text-ink-2 ring-1 ring-inset ring-line';
+  const style = active ? 'bg-accent text-white' : small ? 'bg-sunken text-ink-2' : 'bg-white text-ink-2 ring-1 ring-inset ring-line';
   const content = (
     <>
       {active ? (

@@ -81,7 +81,7 @@ export default function PropertyForm({ initial, onClose, onSaved }: Props) {
           <button
             onClick={submit}
             disabled={busy}
-            className="rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-40"
+            className="rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-40"
           >
             {initial ? 'Guardar' : 'Guardar y ver candidatos'}
           </button>

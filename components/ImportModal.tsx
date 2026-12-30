@@ -119,7 +119,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
         title="Importación terminada"
         onClose={onClose}
         footer={
-          <button onClick={onClose} className="rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white">
+          <button onClick={onClose} className="rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-white">
             Listo
           </button>
         }
@@ -141,7 +141,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
     );
   }
 
-  const sel = 'mt-1 w-full rounded-lg ring-1 ring-line-strong bg-white px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400';
+  const sel = 'mt-1 w-full rounded-lg ring-1 ring-line-strong bg-white px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40';
   const colSelect = (key: keyof ColumnChoice, label: string, optional = true) => (
     <label className="text-[12px] text-ink-2">
       {label}
@@ -169,7 +169,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
           <button
             onClick={runImport}
             disabled={busy || summary.valid.length === 0}
-            className="flex items-center gap-2 rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {busy ? <Loader2 className="h-4 w-4 spin" /> : <Upload className="h-4 w-4" />}
             {busy && progress
@@ -231,7 +231,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
               onChange={(e) => setPasteText(e.target.value)}
               rows={7}
               placeholder={'Juan Pérez, 223 555-1234 #2Ambientes\nMaría López 2235556789 #PH #Venta\n+54 9 11 4444-5555 Carlos'}
-              className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 font-mono text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
+              className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 font-mono text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40"
             />
           </label>
         )}
@@ -266,7 +266,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
                 value={newLabelName}
                 onChange={(e) => setNewLabelName(e.target.value)}
                 placeholder="Ej: 2 Ambientes"
-                className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
+                className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40"
               />
             </label>
           )}

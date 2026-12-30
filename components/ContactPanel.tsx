@@ -31,6 +31,7 @@ import {
   STAGES,
   STAGE_DOT,
   STAGE_LABEL,
+  STAGE_PILL,
   type Channel,
   type Contact,
   type Label,
@@ -310,7 +311,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                 onBlur={saveName}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                 placeholder={contact.push_name ? `${contact.push_name} (nombre de WhatsApp)` : 'Nombre del cliente'}
-                className="tight -mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 py-1 text-[20px] font-semibold text-ink outline-none ring-inset transition-shadow placeholder:font-normal placeholder:italic placeholder:text-ink-4 hover:ring-1 hover:ring-line-strong focus:ring-2 focus:ring-brand-400"
+                className="tight -mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 py-1 text-[20px] font-semibold text-ink outline-none ring-inset transition-shadow placeholder:font-normal placeholder:italic placeholder:text-ink-4 hover:ring-1 hover:ring-line-strong focus:ring-2 focus:ring-blue-500/40"
               />
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -333,7 +334,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                 </button>
                 <button
                   onClick={() => onWrite({ id: contact.id, phone: contact.phone, display_name: displayName || contact.phone })}
-                  className="flex h-8 items-center gap-1.5 rounded-md bg-brand-900 px-3 text-[13px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] transition-[background-color,transform] duration-150 hover:bg-brand-800 active:scale-[0.985]"
+                  className="flex h-8 items-center gap-1.5 rounded-lg bg-wa px-3 text-[13px] font-semibold text-white shadow-[var(--shadow-wa)] transition-[background-color,transform] duration-150 hover:bg-wa-hover active:scale-[0.98]"
                 >
                   <MessageCircle className="h-4 w-4" /> Escribir
                 </button>
@@ -364,7 +365,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                     <button
                       key={st}
                       onClick={() => changeStage(st)}
-                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition-all duration-200 ${contact.stage === st ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgb(15_23_42/0.08),0_0_0_1px_rgb(15_23_42/0.06)]' : 'text-ink-3 hover:text-ink'}`}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition-all duration-200 ${contact.stage === st ? `border font-semibold shadow-[var(--shadow-xs)] ${STAGE_PILL[st]}` : 'border border-transparent text-slate-500 hover:bg-white hover:text-slate-900'}`}
                     >
                       <span className={`h-1.5 w-1.5 rounded-full ${STAGE_DOT[st]}`} />
                       {STAGE_LABEL[st]}
@@ -414,7 +415,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                   onChange={(e) => setNewLabel(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addNewLabel()}
                   placeholder="Nueva etiqueta (ej. PH)"
-                  className="flex-1 rounded-lg ring-1 ring-line-strong px-3 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
+                  className="flex-1 rounded-lg ring-1 ring-line-strong px-3 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-blue-500/40"
                 />
                 <button
                   onClick={addNewLabel}
@@ -443,7 +444,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                 <button
                   onClick={saveNote}
                   disabled={!noteDraft.trim()}
-                  className="rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+                  className="rounded-md bg-accent px-3 py-1.5 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                 >
                   Guardar nota
                 </button>

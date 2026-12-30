@@ -1,7 +1,7 @@
 'use client';
 
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Download, Info, RefreshCw, Search } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Download, Handshake, Inbox, Info, KeyRound, RefreshCw, Reply, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import AppShell from './AppShell';
 import CountUp from './CountUp';
@@ -89,7 +89,7 @@ function Delta({ now, prev, range }: { now: number; prev: number | undefined; ra
       <span
         className={cn(
           'num inline-flex h-5 cursor-default items-center rounded px-1.5 text-[11.5px] font-medium',
-          d > 0 ? 'bg-ok-soft text-ok' : d < 0 ? 'bg-bad-soft text-bad' : 'bg-sunken text-ink-3',
+          d > 0 ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200/80' : d < 0 ? 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200/80' : 'bg-slate-100 text-slate-500',
         )}
       >
         {d > 0 ? '+' : ''}
@@ -99,11 +99,39 @@ function Delta({ now, prev, range }: { now: number; prev: number | undefined; ra
   );
 }
 
-function Kpi({ label, value, sub, delta, i }: { label: string; value: string; sub?: string; delta?: React.ReactNode; i: number }) {
+const KPI_TONE = {
+  blue: { box: 'bg-blue-50 text-blue-600 ring-blue-100', bar: 'bg-blue-500' },
+  indigo: { box: 'bg-indigo-50 text-indigo-600 ring-indigo-100', bar: 'bg-indigo-500' },
+  teal: { box: 'bg-teal-50 text-teal-600 ring-teal-100', bar: 'bg-teal-500' },
+  emerald: { box: 'bg-emerald-50 text-emerald-600 ring-emerald-100', bar: 'bg-emerald-500' },
+};
+
+function Kpi({
+  label,
+  value,
+  sub,
+  delta,
+  i,
+  tone,
+  icon,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  delta?: React.ReactNode;
+  i: number;
+  tone: keyof typeof KPI_TONE;
+  icon: React.ReactNode;
+}) {
+  const t = KPI_TONE[tone];
   return (
-    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ ...BASE, delay: i * 0.03 }} className="px-5 py-4">
-      <p className="text-[12px] font-medium text-ink-3">{label}</p>
-      <p className="tight num mt-1.5 text-[30px] font-semibold leading-none text-ink">
+    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ ...BASE, delay: i * 0.03 }} className="relative px-5 py-4">
+      <span className={cn('absolute inset-x-5 top-0 h-[2px] rounded-b-full', t.bar)} aria-hidden />
+      <p className="flex items-center gap-2 text-[12.5px] font-medium text-slate-600">
+        <span className={cn('flex h-6 w-6 items-center justify-center rounded-md ring-1 ring-inset', t.box)}>{icon}</span>
+        {label}
+      </p>
+      <p className="tight num mt-2.5 text-[30px] font-semibold leading-none text-slate-900">
         <CountUp text={value} />
       </p>
       <div className="mt-2 flex min-h-5 flex-wrap items-center gap-2">
@@ -207,11 +235,11 @@ export default function StatsView() {
 
   // Embudo con conversión entre pasos
   const funnel = [
-    { label: 'Consultas nuevas', step: '', value: nuevos },
-    { label: 'Contactados', step: 'fue contactado', value: rend?.contactados ?? 0 },
-    { label: 'Visitaron', step: 'visitó', value: rend?.visitas ?? 0 },
-    { label: 'En negociación', step: 'pasó a negociación', value: rend?.negociaciones ?? 0 },
-    { label: 'Cerraron', step: 'cerró', value: rend?.cierres ?? 0 },
+    { label: 'Consultas nuevas', step: '', value: nuevos, color: '#2563eb' },
+    { label: 'Contactados', step: 'fue contactado', value: rend?.contactados ?? 0, color: STAGE_COLOR.contactado },
+    { label: 'Visitaron', step: 'visitó', value: rend?.visitas ?? 0, color: STAGE_COLOR.visito },
+    { label: 'En negociación', step: 'pasó a negociación', value: rend?.negociaciones ?? 0, color: STAGE_COLOR.negociacion },
+    { label: 'Cerraron', step: 'cerró', value: rend?.cierres ?? 0, color: STAGE_COLOR.cerrado },
   ];
   const funnelMax = Math.max(1, ...funnel.map((f) => f.value));
 
@@ -253,7 +281,7 @@ export default function StatsView() {
             </AnimatePresence>
             <button
               onClick={load}
-              className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-ink-3 ring-1 ring-inset ring-line-strong transition-colors hover:bg-sunken hover:text-ink"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#cbd5e1] bg-white text-slate-600 shadow-[var(--shadow-xs)] transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900"
               aria-label="Actualizar"
               title="Actualizar"
             >
@@ -266,7 +294,7 @@ export default function StatsView() {
 
         {!s ? (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line ring-1 ring-line lg:grid-cols-4">
+            <div className="card grid grid-cols-2 gap-px overflow-hidden rounded-xl bg-line lg:grid-cols-4">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="space-y-3 bg-white px-5 py-5">
                   <div className="skeleton h-3 w-24" />
@@ -280,17 +308,21 @@ export default function StatsView() {
         ) : (
           <div className="space-y-4">
             {/* KPIs */}
-            <section className="overflow-hidden rounded-lg bg-white ring-1 ring-line">
+            <section className="card overflow-hidden rounded-xl">
               <div className="grid grid-cols-2 divide-line lg:grid-cols-4 lg:divide-x [&>*:nth-child(-n+2)]:max-lg:border-b [&>*:nth-child(odd)]:max-lg:border-r [&>*]:border-line">
-                <Kpi i={0} label="Consultas nuevas" value={nuevos.toLocaleString('es-AR')} delta={<Delta now={nuevos} prev={prevRend?.nuevos ?? prevStats?.nuevos} range={prevR} />} />
+                <Kpi i={0} tone="blue" icon={<Inbox className="h-3.5 w-3.5" />} label="Consultas nuevas" value={nuevos.toLocaleString('es-AR')} delta={<Delta now={nuevos} prev={prevRend?.nuevos ?? prevStats?.nuevos} range={prevR} />} />
                 <Kpi
                   i={1}
+                  tone="indigo"
+                  icon={<Reply className="h-3.5 w-3.5" />}
                   label="Tasa de respuesta"
                   value={s.tasa_respuesta === null ? '—' : `${Math.round(s.tasa_respuesta)}%`}
                   sub={`1.ª respuesta: ${minutes(s.primera_respuesta_min_mediana)}`}
                 />
                 <Kpi
                   i={2}
+                  tone="teal"
+                  icon={<KeyRound className="h-3.5 w-3.5" />}
                   label="Visitas"
                   value={(rend?.visitas ?? 0).toLocaleString('es-AR')}
                   sub={`${pct(rend?.visitas ?? 0, nuevos)} de las consultas`}
@@ -298,6 +330,8 @@ export default function StatsView() {
                 />
                 <Kpi
                   i={3}
+                  tone="emerald"
+                  icon={<Handshake className="h-3.5 w-3.5" />}
                   label="Cierres"
                   value={(rend?.cierres ?? 0).toLocaleString('es-AR')}
                   sub={`${pct(rend?.cierres ?? 0, nuevos)} de las consultas`}
@@ -323,12 +357,12 @@ export default function StatsView() {
                   initial={{ opacity: 0, y: 3 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ ...BASE, delay: 0.1 + i * 0.03 }}
-                  className="group inline-flex h-7 items-center gap-1.5 rounded-full bg-white pl-1 pr-2.5 text-[12.5px] text-ink-2 ring-1 ring-inset ring-line-strong transition-[background-color,transform] duration-150 hover:bg-sunken hover:text-ink active:scale-[0.985]"
+                  className="group inline-flex h-7 items-center gap-1.5 rounded-full border border-[#cbd5e1] bg-white pl-1 pr-2.5 text-[12.5px] font-medium text-slate-700 shadow-[var(--shadow-xs)] transition-[background-color,border-color,transform] duration-150 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 active:scale-[0.98]"
                 >
                   <span
                     className={cn(
                       'num flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11.5px] font-semibold',
-                      c.n > 0 && c.tone === 'bad' ? 'bg-bad-soft text-bad' : c.n > 0 && c.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-2',
+                      c.n > 0 && c.tone === 'bad' ? 'bg-rose-100 text-rose-700' : c.n > 0 && c.tone === 'warn' ? 'bg-amber-100 text-amber-800' : c.n > 0 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-400',
                     )}
                   >
                     {c.n.toLocaleString('es-AR')}
@@ -362,7 +396,7 @@ export default function StatsView() {
                         <span className="relative h-2 overflow-hidden rounded-full bg-sunken">
                           <motion.span
                             className="absolute inset-y-0 left-0 rounded-full"
-                            style={{ backgroundColor: i === funnel.length - 1 ? '#2f855a' : SERIES, opacity: 1 - i * 0.12 }}
+                            style={{ backgroundColor: f.color }}
                             initial={{ width: 0 }}
                             animate={{ width: `${Math.max(f.value > 0 ? 1.5 : 0, (f.value / funnelMax) * 100)}%` }}
                             transition={{ duration: 0.6, ease: EASE, delay: i * 0.05 }}
@@ -434,7 +468,7 @@ export default function StatsView() {
                       <span className="h-1.5 w-3 rounded-full" style={{ backgroundColor: SERIES }} /> Consultas
                     </span>
                     <span className="flex items-center gap-1">
-                      <span className="h-1.5 w-3 rounded-full bg-[#2f855a]" /> Cierres
+                      <span className="h-1.5 w-3 rounded-full bg-[#10b981]" /> Cierres
                     </span>
                   </span>
                 }
@@ -449,7 +483,7 @@ export default function StatsView() {
                         <span className="space-y-1">
                           {[
                             { v: o.consultas, c: SERIES },
-                            { v: o.cierres, c: '#2f855a' },
+                            { v: o.cierres, c: '#10b981' },
                           ].map((b, k) => (
                             <span key={k} className="relative block h-1.5 overflow-hidden rounded-full bg-sunken">
                               <motion.span
@@ -511,7 +545,7 @@ export default function StatsView() {
             </div>
 
             {/* Más detalle */}
-            <section className="overflow-hidden rounded-lg bg-white ring-1 ring-line">
+            <section className="card overflow-hidden rounded-xl">
               <button onClick={() => setDetail((v) => !v)} className="flex h-12 w-full items-center justify-between px-5 text-left transition-colors hover:bg-[#fafbfc]" aria-expanded={detail}>
                 <span>
                   <span className="text-[13.5px] font-medium text-ink">Más detalle</span>
@@ -545,7 +579,7 @@ export default function StatsView() {
                       </div>
 
                       {/* Registro */}
-                      <section className="rounded-lg bg-white ring-1 ring-line">
+                      <section className="card rounded-xl">
                         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
                           <div>
                             <h3 className="tight text-[14px] font-semibold text-ink">Registro de mensajes</h3>
@@ -560,7 +594,7 @@ export default function StatsView() {
                                 value={actQuery}
                                 onChange={(e) => setActQuery(e.target.value)}
                                 placeholder="Filtrar…"
-                                className="h-7 w-44 rounded-md bg-white pl-7 pr-2 text-[12.5px] outline-none ring-1 ring-inset ring-line-strong focus:ring-2 focus:ring-brand-400"
+                                className="h-7 w-44 rounded-md bg-white pl-7 pr-2 text-[12.5px] outline-none ring-1 ring-inset ring-line-strong focus:ring-2 focus:ring-blue-500/40"
                               />
                             </div>
                             <button

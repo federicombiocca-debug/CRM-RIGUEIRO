@@ -166,7 +166,7 @@ export default function WhatsAppModal({ onClose, onStateChange, onImported }: Pr
               <button
                 onClick={importChats}
                 disabled={busy !== ''}
-                className="mt-2 flex items-center gap-1.5 rounded-md bg-brand-900 px-3 py-1.5 font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+                className="mt-2 flex items-center gap-1.5 rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
                 {busy === 'import' ? <Loader2 className="h-4 w-4 spin" /> : <Download className="h-4 w-4" />}
                 {busy === 'import' ? 'Trayendo… (puede tardar unos minutos)' : 'Traer chats'}

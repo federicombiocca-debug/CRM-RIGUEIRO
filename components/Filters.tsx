@@ -29,13 +29,13 @@ function FilterButton({ open, active, count, children, onClick }: { open: boolea
       type="button"
       onClick={onClick}
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] ring-1 ring-inset transition-[background-color,box-shadow,color] duration-150 active:scale-[0.985]',
-        active ? 'bg-brand-50 text-brand-900 ring-brand-200' : 'bg-white text-ink-2 ring-line-strong hover:bg-sunken hover:text-ink',
-        open && 'ring-2 ring-brand-400',
+        'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium shadow-[var(--shadow-xs)] transition-[background-color,box-shadow,color,border-color] duration-150 active:scale-[0.98]',
+        active ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#cbd5e1] bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50',
+        open && 'ring-2 ring-blue-500/30',
       )}
     >
       {children}
-      {count ? <span className="num rounded bg-brand-900 px-1 text-[10.5px] font-medium leading-4 text-white">{count}</span> : null}
+      {count ? <span className="num rounded-full bg-blue-600 px-1.5 text-[10.5px] font-semibold leading-4 text-white">{count}</span> : null}
       <ChevronDown className={cn('h-3.5 w-3.5 text-ink-3 transition-transform duration-200', open && 'rotate-180')} />
     </button>
   );
@@ -51,7 +51,7 @@ function CheckRow({ on, children, onClick }: { on: boolean; children: React.Reac
       <span
         className={cn(
           'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[4px] ring-1 ring-inset transition-colors',
-          on ? 'bg-brand-900 ring-brand-900' : 'bg-white ring-line-strong',
+          on ? 'bg-accent ring-accent' : 'bg-white ring-slate-300',
         )}
       >
         {on && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3} />}
@@ -101,7 +101,7 @@ export default function Filters(p: Props) {
           onChange={(e) => p.onQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && (p.onQuery(''), (e.target as HTMLInputElement).blur())}
           placeholder="Buscar nombre, teléfono o nota"
-          className="h-8 w-full rounded-md bg-white pl-8 pr-8 text-[13px] text-ink outline-none ring-1 ring-inset ring-line-strong transition-shadow placeholder:text-ink-4 hover:ring-[rgb(15_23_42/0.22)] focus:ring-2 focus:ring-brand-400"
+          className="h-8 w-full rounded-lg border border-[#cbd5e1] bg-white pl-8 pr-8 text-[13px] text-slate-900 shadow-[var(--shadow-xs)] outline-none transition-[box-shadow,border-color] placeholder:text-slate-400 hover:border-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/25"
         />
         {p.query ? (
           <button
@@ -178,8 +178,8 @@ export default function Filters(p: Props) {
         onClick={() => p.onUnnamed(!p.unnamed)}
         aria-pressed={p.unnamed}
         className={cn(
-          'inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] ring-1 ring-inset transition-[background-color,color] duration-150 active:scale-[0.985]',
-          p.unnamed ? 'bg-brand-50 text-brand-900 ring-brand-200' : 'bg-white text-ink-2 ring-line-strong hover:bg-sunken hover:text-ink',
+          'inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium shadow-[var(--shadow-xs)] transition-[background-color,color,border-color] duration-150 active:scale-[0.98]',
+          p.unnamed ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#cbd5e1] bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50',
         )}
         title="Contactos a los que todavía no les pusiste nombre"
       >
@@ -194,7 +194,7 @@ export default function Filters(p: Props) {
             exit={{ opacity: 0, x: -4 }}
             transition={FAST}
             onClick={clearAll}
-            className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-ink-3 transition-colors hover:bg-sunken hover:text-ink"
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[12.5px] font-medium text-blue-700 transition-colors hover:bg-blue-50"
           >
             <X className="h-3.5 w-3.5" /> Limpiar filtros
           </motion.button>

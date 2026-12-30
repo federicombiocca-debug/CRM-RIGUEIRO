@@ -68,7 +68,7 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
             form="new-contact"
             type="submit"
             disabled={busy || !phone}
-            className="flex items-center gap-2 rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-md bg-accent px-4 py-2 text-[13px] font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {busy && <Loader2 className="h-4 w-4 spin" />} Guardar
           </button>
@@ -83,7 +83,7 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Ej: Laura Gómez"
-            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500/40"
           />
         </label>
 
@@ -94,7 +94,7 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
             onChange={(e) => setPhoneRaw(e.target.value)}
             inputMode="tel"
             placeholder={`Ej: ${DEFAULT_AREA_CODE} 555-1234 o +54 9 11 4444-5555`}
-            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500/40"
           />
           {phoneRaw && (
             <span className={`mt-1 block text-[12px] ${phone ? 'text-ok' : 'text-bad'}`}>
@@ -136,7 +136,7 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             placeholder="Ej: PH con patio, hasta USD 120.000"
-            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500/40"
           />
         </label>
 

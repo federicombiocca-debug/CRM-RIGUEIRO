@@ -44,6 +44,14 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'sin_contacto', label: `Sin contacto +${STALE_DAYS} días` },
 ];
 
+type SortKey = 'recientes' | 'nombre' | 'seguimiento' | 'sin_contacto';
+const SORTS: { value: SortKey; label: string }[] = [
+  { value: 'recientes', label: 'Más recientes' },
+  { value: 'seguimiento', label: 'Próximo seguimiento' },
+  { value: 'sin_contacto', label: 'Más tiempo sin contacto' },
+  { value: 'nombre', label: 'Nombre (A–Z)' },
+];
+
 const TEMPLATE_KEY = 'crm.template';
 const DEFAULT_TEMPLATE = 'Hola {nombre}, ¿cómo estás? Ingresó una propiedad que te puede interesar: ';
 
@@ -105,6 +113,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [showTemplate, setShowTemplate] = useState(false);
   const [counts, setCounts] = useState<FollowCounts | null>(null);
   const showToast = useToast();
+  const [sort, setSort] = useState<SortKey>('recientes');
   const viewRef = useRef<View>('todos');
   viewRef.current = view;
 
@@ -389,6 +398,19 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   if (selectedId) lastOpen.current = selectedId;
   const panelId = selectedId ?? lastOpen.current;
 
+  // Orden visual de lo cargado (la paginación sigue el orden del servidor)
+  const displayRows = useMemo(() => {
+    if (sort === 'recientes') return rows;
+    const copy = [...rows];
+    const nameOf = (r: ContactRow) => (r.has_name ? r.display_name : r.push_name || '~').toLowerCase();
+    if (sort === 'nombre') copy.sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es'));
+    if (sort === 'seguimiento')
+      copy.sort((a, b) => (a.next_action_at ?? '9999').localeCompare(b.next_action_at ?? '9999'));
+    if (sort === 'sin_contacto')
+      copy.sort((a, b) => (a.last_contacted_at ?? '0000').localeCompare(b.last_contacted_at ?? '0000'));
+    return copy;
+  }, [rows, sort]);
+
   const anyFilter = stages.length > 0 || selectedLabelIds.length > 0 || unnamed || queryInput.trim() !== '';
   const clearFilters = () => {
     setStages([]);
@@ -412,7 +434,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       }}
       syncLabel="Actualizar lista"
       primary={
-        <Button variant="secondary" size="sm" onClick={() => setShowNew(true)} icon={<UserPlus className="h-3.5 w-3.5" />} className="bg-white">
+        <Button variant="primary" size="sm" onClick={() => setShowNew(true)} icon={<UserPlus className="h-3.5 w-3.5" />}>
           <span className="hidden sm:inline">Nuevo contacto</span>
         </Button>
       }
@@ -442,18 +464,26 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           onClearLabels={() => setSelectedLabelIds([])}
         />
 
-        <Tabs
-          group="views"
-          className="mt-4 border-b border-line"
-          value={view}
-          onChange={setView}
-          items={VIEWS.map((v) => ({
-            id: v.id,
-            label: v.label,
-            count: v.id === 'todos' ? null : counts?.[v.id] ?? null,
-            tone: v.id === 'vencidos' ? 'bad' : v.id === 'hoy' ? 'warn' : 'plain',
-          }))}
-        />
+        <div className="mt-4 flex items-end justify-between gap-3 border-b border-line-strong">
+          <Tabs
+            group="views"
+            className="min-w-0"
+            value={view}
+            onChange={setView}
+            items={VIEWS.map((v) => ({
+              id: v.id,
+              label: v.label,
+              count: v.id === 'todos' ? null : counts?.[v.id] ?? null,
+              tone: v.id === 'vencidos' ? 'rose' : v.id === 'hoy' ? 'amber' : v.id === 'proximos' ? 'blue' : v.id === 'sin_contacto' ? 'orange' : 'plain',
+            }))}
+          />
+          <div className="mb-1.5 hidden shrink-0 items-center gap-2 sm:flex">
+            <span className="text-[12px] text-slate-500">Ordenar:</span>
+            <div className="w-[168px]">
+              <Select size="sm" align="end" value={sort} onChange={(v) => setSort(v)} options={SORTS} />
+            </div>
+          </div>
+        </div>
 
         {error && (
           <div className="mt-3 flex items-center justify-between rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
@@ -466,7 +496,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
 
         <div className="mt-3">
           <ContactList
-            rows={rows}
+            rows={displayRows}
             loading={loading}
             hasMore={hasMore}
             onLoadMore={() => loadPage(false)}
@@ -487,7 +517,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
             </span>
             <div className="flex items-center gap-2">
               {hasMore && !loading && (
-                <Button size="sm" variant="ghost" onClick={() => loadPage(false)}>
+                <Button size="sm" variant="secondary" className="rounded-lg px-3.5" onClick={() => loadPage(false)}>
                   Cargar más
                 </Button>
               )}

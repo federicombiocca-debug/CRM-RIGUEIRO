@@ -84,7 +84,7 @@ export default function PendingChatsModal({ onClose, onResolved }: Props) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar por nombre…"
-              className="w-full rounded-lg ring-1 ring-line-strong py-1.5 pl-8 pr-2 outline-none focus:ring-2 focus:ring-brand-400"
+              className="w-full rounded-lg ring-1 ring-line-strong py-1.5 pl-8 pr-2 outline-none focus:ring-2 focus:ring-blue-500/40"
             />
           </div>
           <label className="flex items-center gap-1.5 text-[12px] text-ink-2">
@@ -128,7 +128,7 @@ export default function PendingChatsModal({ onClose, onResolved }: Props) {
                         onKeyDown={(e) => e.key === 'Enter' && save(p)}
                         placeholder="Pegá el número"
                         inputMode="tel"
-                        className="w-44 rounded-lg ring-1 ring-line-strong px-2 py-1 outline-none focus:ring-2 focus:ring-brand-400"
+                        className="w-44 rounded-lg ring-1 ring-line-strong px-2 py-1 outline-none focus:ring-2 focus:ring-blue-500/40"
                       />
                       {typed && (
                         <p className={`mt-0.5 text-[10px] ${norm ? 'text-ok' : 'text-bad'}`}>
@@ -139,7 +139,7 @@ export default function PendingChatsModal({ onClose, onResolved }: Props) {
                     <button
                       onClick={() => save(p)}
                       disabled={!norm || busy === p.lid}
-                      className="flex items-center gap-1 rounded-md bg-brand-900 px-2.5 py-1 text-[12px] font-medium text-white hover:bg-brand-800 disabled:opacity-40"
+                      className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-white hover:bg-accent-hover disabled:opacity-40"
                     >
                       {busy === p.lid ? <Loader2 className="h-3.5 w-3.5 spin" /> : <Check className="h-3.5 w-3.5" />} Guardar
                     </button>

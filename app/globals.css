@@ -19,11 +19,22 @@
   --color-brand-950: #08182a;
 
   /* Superficies */
-  --color-canvas: #f7f8fa;
+  --color-canvas: #edf1f6;
   --color-surface: #ffffff;
-  --color-sunken: #f1f3f5;
-  --color-line: rgb(15 23 42 / 0.08);
-  --color-line-strong: rgb(15 23 42 / 0.14);
+  --color-sunken: #f4f7fa;
+  --color-line: #e3e9f0;
+  --color-line-strong: #d9e2ec;
+  --color-navbar: #0b2235;
+
+  /* Acento de acción (cobalto) */
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-ink: #1e3a8a;
+  --color-accent-soft: #eff6ff;
+
+  /* WhatsApp */
+  --color-wa: #059669;
+  --color-wa-hover: #047857;
 
   /* Texto */
   --color-ink: #0f172a;
@@ -44,6 +55,10 @@
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
 
+  --shadow-card: 0 1px 3px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
+  --shadow-xs: 0 1px 2px rgb(15 23 42 / 0.05);
+  --shadow-cta: 0 2px 8px rgb(37 99 235 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --shadow-wa: 0 2px 6px rgb(5 150 105 / 0.25), inset 0 1px 0 rgb(255 255 255 / 0.16);
   --shadow-overlay: 0 0 0 1px rgb(15 23 42 / 0.06), 0 4px 8px -2px rgb(15 23 42 / 0.08), 0 16px 32px -8px rgb(15 23 42 / 0.16);
   --shadow-drawer: 0 0 0 1px rgb(15 23 42 / 0.06), -24px 0 48px -16px rgb(15 23 42 / 0.18);
 
@@ -84,12 +99,12 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-brand-400);
+  outline: 2px solid rgb(37 99 235 / 0.55);
   outline-offset: 1px;
 }
 
 input[type="checkbox"] {
-  accent-color: var(--color-brand-900);
+  accent-color: var(--color-accent);
 }
 
 textarea {
@@ -109,10 +124,25 @@ textarea {
   border-radius: 999px;
 }
 
+/* Superficie principal: blanco con borde y sombra suave */
+.card {
+  background: #fff;
+  border: 1px solid var(--color-line-strong);
+  box-shadow: var(--shadow-card);
+}
+
+/* Ocultar barra de scroll horizontal en filas de pestañas */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Grilla de puntos para la pantalla de ingreso */
 .dot-grid {
   background-color: var(--color-canvas);
-  background-image: radial-gradient(rgb(13 37 55 / 0.09) 1px, transparent 1px);
+  background-image: radial-gradient(rgb(11 34 53 / 0.1) 1px, transparent 1px);
   background-size: 22px 22px;
 }
 
@@ -123,7 +153,7 @@ textarea {
 }
 .skeleton {
   border-radius: 6px;
-  background: linear-gradient(90deg, #eef0f3 0%, #f6f7f9 45%, #eef0f3 90%);
+  background: linear-gradient(90deg, #e8edf3 0%, #f3f6f9 45%, #e8edf3 90%);
   background-size: 200% 100%;
   animation: shimmer 1.5s linear infinite;
 }

@@ -67,7 +67,7 @@ export default function AppShell({ active, children, primary, onSync, syncLabel 
 
   return (
     <div className={cn('flex flex-col', fullHeight ? 'h-screen overflow-hidden' : 'min-h-screen')}>
-      <header className="sticky top-0 z-30 shrink-0 bg-brand-900 text-white">
+      <header className="sticky top-0 z-30 shrink-0 bg-navbar text-white shadow-[0_1px_0_rgb(255_255_255/0.04),0_2px_8px_rgb(11_34_53/0.18)]">
         <div className="mx-auto flex h-[52px] w-full max-w-[1440px] items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:gap-6 lg:px-8">
           <a href="/" className="flex shrink-0 items-center" aria-label="Rigueiro — inicio">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -87,11 +87,11 @@ export default function AppShell({ active, children, primary, onSync, syncLabel 
                   aria-current={on ? 'page' : undefined}
                   className={cn(
                     'relative flex items-center px-1.5 text-[12.5px] transition-colors duration-150 sm:px-3 sm:text-[13px]',
-                    on ? 'font-medium text-white' : 'text-white/55 hover:text-white',
+                    on ? 'font-medium text-white' : 'text-slate-300/75 hover:text-white',
                   )}
                 >
                   {n.label}
-                  {on && <motion.span layoutId="nav-active" transition={SPRING} className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-full bg-white sm:inset-x-3" />}
+                  {on && <motion.span layoutId="nav-active" transition={SPRING} className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-full bg-[#60a5fa] sm:inset-x-3" />}
                 </a>
               );
             })}
@@ -100,11 +100,11 @@ export default function AppShell({ active, children, primary, onSync, syncLabel 
           <div className="ml-auto flex items-center gap-1 sm:gap-1.5">
             <button
               onClick={() => setPalette(true)}
-              className="hidden h-7 items-center gap-2 rounded-md bg-white/[0.07] pl-2.5 pr-1.5 text-[12.5px] text-white/60 ring-1 ring-inset ring-white/10 transition-colors hover:bg-white/[0.12] hover:text-white md:flex"
+              className="hidden h-8 items-center gap-2 rounded-lg border border-white/15 bg-white/10 pl-2.5 pr-1.5 text-[12.5px] text-slate-200 transition-colors hover:bg-white/15 hover:text-white md:flex"
             >
               <Search className="h-3.5 w-3.5" />
               Buscar o ir a…
-              <kbd className="ml-3 rounded bg-white/10 px-1.5 font-mono text-[10.5px] text-white/70">{isMac ? '⌘' : 'Ctrl'} K</kbd>
+              <kbd className="ml-3 rounded border border-white/15 bg-white/15 px-1.5 font-mono text-[10.5px] text-slate-100">{isMac ? '⌘' : 'Ctrl'} K</kbd>
             </button>
             <button
               onClick={() => setPalette(true)}
@@ -142,7 +142,7 @@ export default function AppShell({ active, children, primary, onSync, syncLabel 
                   )}
                   aria-label="Cuenta y herramientas"
                 >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-[11px] font-semibold uppercase text-white">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2563eb] text-[11px] font-semibold uppercase text-white ring-2 ring-white/15">
                     {email ? email[0] : 'R'}
                   </span>
                   <ChevronDown className={cn('hidden h-3.5 w-3.5 transition-transform duration-200 sm:block', open && 'rotate-180')} />
