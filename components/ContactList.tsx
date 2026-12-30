@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Loader2, MessageCircle, UserRound } from 'lucide-react';
 import LabelChip from './LabelChip';
 import { formatPhone } from '@/lib/phone';
-import { relativeDay } from '@/lib/format';
+import { nextActionInfo, relativeDay } from '@/lib/format';
 import { STAGE_LABEL, STAGE_STYLE, type ContactRow } from '@/lib/types';
 
 interface Props {
@@ -44,6 +44,7 @@ export default function ContactList({ rows, loading, hasMore, onLoadMore, onOpen
       <ul className="divide-y divide-slate-100">
         {rows.map((r) => {
           const contactedToday = relativeDay(r.last_contacted_at) === 'hoy';
+          const next = nextActionInfo(r.next_action_at);
           return (
             <li
               key={r.id}
@@ -69,6 +70,18 @@ export default function ContactList({ rows, loading, hasMore, onLoadMore, onOpen
                     {STAGE_LABEL[r.stage] ?? r.stage}
                   </span>
                 </div>
+
+                {next && (
+                  <p className="mt-1 flex flex-wrap gap-x-3 text-xs">
+                    {(
+                      <span className={`tabular-nums ${next.overdue ? 'font-medium text-red-700' : next.today ? 'font-medium text-amber-700' : 'text-slate-600'}`}>
+                        {next.overdue ? 'Vencida: ' : 'Próx.: '}
+                        {next.text}
+                        {r.next_action_note ? ` · ${r.next_action_note}` : ''}
+                      </span>
+                    )}
+                  </p>
+                )}
 
                 {r.labels.length > 0 && (
                   <div className="mt-1 flex flex-wrap gap-1">

@@ -1,5 +1,20 @@
 import { supabase } from './supabase';
-import type { Channel, Contact, ContactFilters, ContactRow, Cursor, Label, Message, Note, Stage } from './types';
+import type {
+  Channel,
+  Contact,
+  ContactFilters,
+  ContactRow,
+  ContactSearch,
+  Cursor,
+  FollowCounts,
+  FollowScope,
+  Label,
+  MatchRow,
+  Message,
+  Note,
+  Property,
+  Stage,
+} from './types';
 
 export const PAGE_SIZE = 50;
 
@@ -111,12 +126,17 @@ export async function fetchContact(id: string): Promise<Contact> {
   const { data, error } = await supabase()
     .from('contacts')
     .select(
-      'id, phone, wa_lid, name, push_name, status, stage, channel, origin, last_interaction_at, last_inbound_at, last_contacted_at, last_message_preview, created_at',
+      'id, phone, wa_lid, name, push_name, status, stage, channel, origin, last_interaction_at, last_inbound_at, last_contacted_at, last_message_preview, created_at, ' +
+        'search_operation, search_types, rooms_min, rooms_max, zones, budget_max, budget_currency, search_manual, next_action_at, next_action_note',
     )
     .eq('id', id)
     .single();
+  if (error && /search_operation|next_action/i.test(error.message)) {
+    throw new Error('Falta ejecutar v5.sql en Supabase (SQL Editor).');
+  }
   fail(error, 'No se pudo abrir el contacto');
-  return data as Contact;
+  const c = data as unknown as Contact;
+  return { ...c, search_types: c.search_types ?? [], zones: c.zones ?? [] };
 }
 
 export async function fetchContactLabelIds(id: string): Promise<string[]> {
@@ -127,7 +147,7 @@ export async function fetchContactLabelIds(id: string): Promise<string[]> {
 
 export async function updateContact(
   id: string,
-  patch: Partial<Pick<Contact, 'name' | 'stage' | 'channel'>>,
+  patch: Partial<Pick<Contact, 'name' | 'stage' | 'channel' | 'next_action_at' | 'next_action_note'>>,
 ): Promise<void> {
   const { error } = await supabase().from('contacts').update(patch).eq('id', id);
   fail(error, 'No se pudo guardar');
@@ -368,4 +388,142 @@ export async function resolvePendingChat(lid: string, phone: string): Promise<st
 export async function discardPendingChat(lid: string): Promise<void> {
   const { error } = await supabase().rpc('discard_pending_chat', { p_lid: lid });
   if (error) throw new Error(error.message);
+}
+
+// ------------------------------------------------------------------
+// v5 · Qué busca el cliente
+// ------------------------------------------------------------------
+function v5Error(error: { code?: string; message: string }, context: string): never {
+  if (/PGRST202|PGRST205|Could not find|does not exist|search_operation|next_action/i.test(`${error.code ?? ''} ${error.message}`)) {
+    throw new Error('Falta ejecutar v5.sql en Supabase (SQL Editor). ' + context);
+  }
+  throw new Error(`${context}: ${error.message}`);
+}
+
+export async function updateContactSearch(id: string, search: ContactSearch): Promise<void> {
+  const { error } = await supabase()
+    .from('contacts')
+    .update({ ...search, search_manual: true })
+    .eq('id', id);
+  if (error) v5Error(error, 'No se pudo guardar la búsqueda');
+}
+
+/** Vuelve a calcular la búsqueda a partir de las etiquetas (descarta lo cargado a mano) */
+export async function resetSearchFromLabels(id: string): Promise<void> {
+  const { error } = await supabase().rpc('infer_search_from_labels', { p_contact_id: id, p_force: true });
+  if (error) v5Error(error, 'No se pudo recalcular');
+}
+
+// ------------------------------------------------------------------
+// v5 · Seguimientos
+// ------------------------------------------------------------------
+export const STALE_DAYS = 14;
+
+export async function setNextAction(id: string, at: string | null, note: string | null): Promise<void> {
+  const { error } = await supabase()
+    .from('contacts')
+    .update({ next_action_at: at, next_action_note: at ? note?.trim() || null : null })
+    .eq('id', id);
+  if (error) v5Error(error, 'No se pudo guardar la próxima acción');
+}
+
+export async function fetchFollowups(scope: FollowScope, staleDays = STALE_DAYS): Promise<ContactRow[]> {
+  const { data, error } = await supabase().rpc('followups_list', { p_scope: scope, p_stale_days: staleDays, p_limit: 1000 });
+  if (error) v5Error(error, 'No se pudieron cargar los seguimientos');
+  return (data ?? []) as ContactRow[];
+}
+
+export async function fetchFollowCounts(staleDays = STALE_DAYS): Promise<FollowCounts | null> {
+  const { data, error } = await supabase().rpc('followups_counts', { p_stale_days: staleDays });
+  if (error) return null;
+  return data as FollowCounts;
+}
+
+// ------------------------------------------------------------------
+// v5 · Propiedades
+// ------------------------------------------------------------------
+export type PropertyInput = Omit<Property, 'id' | 'created_at' | 'archived' | 'sends'>;
+
+export async function fetchProperties(archived = false): Promise<Property[]> {
+  const { data, error } = await supabase().rpc('properties_list', { p_archived: archived });
+  if (error) v5Error(error, 'No se pudieron cargar las propiedades');
+  return ((data ?? []) as Property[]).map((p) => ({ ...p, sends: Number(p.sends ?? 0) }));
+}
+
+export async function saveProperty(input: PropertyInput, id?: string): Promise<Property> {
+  const db = supabase();
+  const q = id ? db.from('properties').update(input).eq('id', id) : db.from('properties').insert(input);
+  const { data, error } = await q.select('*').single();
+  if (error) v5Error(error, 'No se pudo guardar la propiedad');
+  return data as Property;
+}
+
+export async function archiveProperty(id: string, archived: boolean): Promise<void> {
+  const { error } = await supabase().from('properties').update({ archived }).eq('id', id);
+  if (error) v5Error(error, 'No se pudo archivar');
+}
+
+export async function deleteProperty(id: string): Promise<void> {
+  const { error } = await supabase().from('properties').delete().eq('id', id);
+  if (error) v5Error(error, 'No se pudo eliminar');
+}
+
+export async function matchProperty(id: string): Promise<MatchRow[]> {
+  const { data, error } = await supabase().rpc('match_property', { p_property_id: id });
+  if (error) v5Error(error, 'No se pudieron buscar candidatos');
+  return ((data ?? []) as MatchRow[]).map((r) => ({
+    ...r,
+    labels: r.labels ?? [],
+    zones: r.zones ?? [],
+    search_types: r.search_types ?? [],
+    budget_max: r.budget_max === null ? null : Number(r.budget_max),
+  }));
+}
+
+export async function markPropertySent(propertyId: string, contactId: string): Promise<void> {
+  const { error } = await supabase().rpc('mark_property_sent', { p_property_id: propertyId, p_contact_id: contactId });
+  if (error) v5Error(error, 'No se pudo registrar el envío');
+}
+
+export interface ContactSend {
+  sent_at: string;
+  property_id: string;
+  title: string;
+}
+
+export async function fetchContactSends(contactId: string): Promise<ContactSend[]> {
+  const { data, error } = await supabase()
+    .from('property_sends')
+    .select('sent_at, property_id, properties(title)')
+    .eq('contact_id', contactId)
+    .order('sent_at', { ascending: false })
+    .limit(50);
+  if (error) return [];
+  return ((data ?? []) as unknown as { sent_at: string; property_id: string; properties: { title: string } | null }[]).map((r) => ({
+    sent_at: r.sent_at,
+    property_id: r.property_id,
+    title: r.properties?.title ?? '(propiedad borrada)',
+  }));
+}
+
+// ------------------------------------------------------------------
+// v5 · Rendimiento (visitas, cierres, mes a mes)
+// ------------------------------------------------------------------
+export interface Rendimiento {
+  nuevos: number;
+  contactados: number;
+  visitas: number;
+  negociaciones: number;
+  cierres: number;
+  frios: number;
+  desde_historial: string | null;
+  por_mes: { mes: string; nuevos: number; visitas: number; cierres: number }[];
+  origen_nuevos: Record<string, number>;
+  origen_cierres: Record<string, number>;
+}
+
+export async function fetchRendimiento(from: string, to: string): Promise<Rendimiento | null> {
+  const { data, error } = await supabase().rpc('crm_rendimiento', { p_from: from, p_to: to });
+  if (error) return null;
+  return data as Rendimiento;
 }

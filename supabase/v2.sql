@@ -334,6 +334,9 @@ end $$;
 -- ---------------------------------------------------------------------
 -- 5) Listado v2: filtros por etapa, origen, "sin nombre" y conteo total
 -- ---------------------------------------------------------------------
+-- (si ya existe la versión v5 con más columnas, se deja como está)
+do $view$ begin
+  execute $sql$
 create or replace view public.contact_rows with (security_invoker = true) as
 select c.id,
        c.phone,
@@ -351,7 +354,10 @@ select c.id,
            from contact_labels cl join labels l on l.id = cl.label_id
           where cl.contact_id = c.id and not l.deleted
        ), '[]'::jsonb) as labels
-  from contacts c;
+  from contacts c
+  $sql$;
+exception when invalid_table_definition then null;
+end $view$;
 
 grant select on public.contact_rows to authenticated;
 

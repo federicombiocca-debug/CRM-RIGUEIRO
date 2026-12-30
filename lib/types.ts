@@ -79,6 +79,15 @@ export interface ContactRow {
   last_contacted_at: string | null;
   last_message_preview: string | null;
   labels: Label[];
+  next_action_at?: string | null;
+  next_action_note?: string | null;
+  search_operation?: Operation | null;
+  search_types?: PropType[];
+  rooms_min?: number | null;
+  rooms_max?: number | null;
+  zones?: string[];
+  budget_max?: number | null;
+  budget_currency?: Currency;
 }
 
 /** Contacto completo (tabla contacts) */
@@ -97,7 +106,22 @@ export interface Contact {
   last_contacted_at: string | null;
   last_message_preview: string | null;
   created_at: string;
+  search_operation: Operation | null;
+  search_types: PropType[];
+  rooms_min: number | null;
+  rooms_max: number | null;
+  zones: string[];
+  budget_max: number | null;
+  budget_currency: Currency;
+  search_manual: boolean;
+  next_action_at: string | null;
+  next_action_note: string | null;
 }
+
+export type ContactSearch = Pick<
+  Contact,
+  'search_operation' | 'search_types' | 'rooms_min' | 'rooms_max' | 'zones' | 'budget_max' | 'budget_currency'
+>;
 
 export interface Note {
   id: string;
@@ -116,4 +140,98 @@ export interface ContactFilters {
 export interface Cursor {
   ts: string;
   id: string;
+}
+
+// ---------- Búsqueda y propiedades ----------
+export type Operation = 'venta' | 'alquiler' | 'alquiler_temporal' | 'inversion';
+export const OPERATIONS: Operation[] = ['venta', 'alquiler', 'alquiler_temporal', 'inversion'];
+export const OPERATION_LABEL: Record<Operation, string> = {
+  venta: 'Compra',
+  alquiler: 'Alquiler',
+  alquiler_temporal: 'Alquiler temporario',
+  inversion: 'Inversión',
+};
+
+export type PropType = 'depto' | 'ph' | 'casa' | 'duplex' | 'lote' | 'local' | 'oficina' | 'cochera';
+export const PROP_TYPES: PropType[] = ['depto', 'ph', 'casa', 'duplex', 'lote', 'local', 'oficina', 'cochera'];
+export const PROP_TYPE_LABEL: Record<PropType, string> = {
+  depto: 'Depto',
+  ph: 'PH',
+  casa: 'Casa',
+  duplex: 'Dúplex',
+  lote: 'Lote',
+  local: 'Local',
+  oficina: 'Oficina',
+  cochera: 'Cochera',
+};
+
+export type Currency = 'USD' | 'ARS';
+
+/** Zonas de Mar del Plata (lista fija para que el cruce funcione) */
+export const ZONES = [
+  'Centro',
+  'Macrocentro',
+  'La Perla',
+  'Playa Grande',
+  'Güemes',
+  'Los Troncos',
+  'Stella Maris',
+  'Plaza Mitre',
+  'Plaza Colón',
+  'Chauvín',
+  'San José',
+  'Constitución',
+  'Parque Luro',
+  'Puerto',
+  'Punta Mogotes',
+  'Bosque Peralta Ramos',
+  'Alfar',
+  'Sierra de los Padres',
+  'Zona Norte',
+  'Otra',
+];
+
+export interface Property {
+  id: string;
+  title: string;
+  operation: Operation;
+  type: PropType;
+  rooms: number | null;
+  zone: string | null;
+  price: number | null;
+  currency: Currency;
+  link: string | null;
+  message: string | null;
+  archived: boolean;
+  created_at: string;
+  sends?: number;
+}
+
+export interface MatchRow {
+  id: string;
+  phone: string;
+  display_name: string;
+  has_name: boolean;
+  stage: Stage;
+  labels: Label[];
+  last_interaction_at: string;
+  last_contacted_at: string | null;
+  search_operation: Operation | null;
+  search_types: PropType[];
+  rooms_min: number | null;
+  rooms_max: number | null;
+  zones: string[];
+  budget_max: number | null;
+  budget_currency: Currency;
+  score: number;
+  budget_tight: boolean;
+  sent_at: string | null;
+}
+
+export type FollowScope = 'vencidos' | 'hoy' | 'proximos' | 'sin_contacto';
+export interface FollowCounts {
+  vencidos: number;
+  hoy: number;
+  proximos: number;
+  sin_contacto: number;
 }

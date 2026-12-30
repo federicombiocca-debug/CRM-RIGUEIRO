@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Building2, FileUp, LogOut, MessageCircle, RefreshCw, UserPlus } from 'lucide-react';
+import { BarChart3, Building2, ChevronDown, FileUp, Home, LogOut, MessageCircle, MessageSquareText, RefreshCw, UserPlus } from 'lucide-react';
 import TemplateBar from './TemplateBar';
 import Filters from './Filters';
 import ContactList from './ContactList';
@@ -10,9 +10,29 @@ import NewContactModal from './NewContactModal';
 import ImportModal from './ImportModal';
 import WhatsAppModal from './WhatsAppModal';
 import { supabase } from '@/lib/supabase';
-import { countContacts, fetchContactRow, fetchContacts, fetchLabels, markContacted, whatsappApi, type WaState } from '@/lib/data';
+import {
+  countContacts,
+  fetchContactRow,
+  fetchContacts,
+  fetchFollowCounts,
+  fetchFollowups,
+  fetchLabels,
+  markContacted,
+  STALE_DAYS,
+  whatsappApi,
+  type WaState,
+} from '@/lib/data';
 import { applyTemplate, waLink } from '@/lib/format';
-import type { ContactFilters, ContactRow, Label, Stage } from '@/lib/types';
+import type { ContactFilters, ContactRow, FollowCounts, FollowScope, Label, Stage } from '@/lib/types';
+
+type View = 'todos' | FollowScope;
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'todos', label: 'Todos' },
+  { id: 'vencidos', label: 'Vencidos' },
+  { id: 'hoy', label: 'Hoy' },
+  { id: 'proximos', label: 'Próximos' },
+  { id: 'sin_contacto', label: `Sin contacto +${STALE_DAYS} días` },
+];
 
 const TEMPLATE_KEY = 'crm.template';
 const DEFAULT_TEMPLATE = 'Hola {nombre}, ¿cómo estás? Ingresó una propiedad que te puede interesar: ';
@@ -71,6 +91,12 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [waState, setWaState] = useState<WaState | null>(null);
   const [template, setTemplate] = useState(DEFAULT_TEMPLATE);
   const [toast, setToast] = useState('');
+  const [view, setView] = useState<View>('todos');
+  const [menu, setMenu] = useState(false);
+  const [showTemplate, setShowTemplate] = useState(false);
+  const [counts, setCounts] = useState<FollowCounts | null>(null);
+  const viewRef = useRef<View>('todos');
+  viewRef.current = view;
 
   const filters = useMemo<ContactFilters>(
     () => ({ labelIds: selectedLabelIds, query, stages, unnamed }),
@@ -127,6 +153,16 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
     setLoading(true);
     setError('');
     try {
+      if (viewRef.current !== 'todos') {
+        // Seguimientos: lista completa (hasta 1.000), filtrada acá con los mismos filtros
+        const f = filtersRef.current;
+        const all = await fetchFollowups(viewRef.current);
+        if (id !== reqId.current) return;
+        setRows(all.filter((r) => matchesStructured(r, f) && matchesText(r, f.query)));
+        setHasMore(false);
+        hasMoreRef.current = false;
+        return;
+      }
       const last = rowsRef.current[rowsRef.current.length - 1];
       const cursor = !reset && last ? { ts: last.last_interaction_at, id: last.id } : null;
       const data = await fetchContacts(filtersRef.current, cursor, pageSizeRef.current);
@@ -148,7 +184,17 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
     setHasMore(true);
     hasMoreRef.current = true;
     loadPage(true);
-  }, [filters, pageSize, loadPage]);
+  }, [filters, pageSize, view, loadPage]);
+
+  // Contadores de seguimientos (al abrir, cada minuto y cuando algo cambia)
+  const refreshCounts = useCallback(() => {
+    fetchFollowCounts().then((c) => c && setCounts(c)).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    refreshCounts();
+    const t = setInterval(refreshCounts, 60000);
+    return () => clearInterval(t);
+  }, [refreshCounts]);
 
   // Total de resultados con los filtros actuales (lo cuenta la base, no el navegador)
   const refreshCount = useCallback(() => {
@@ -198,6 +244,11 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
 
   // ---------------- Actualizar UNA fila ----------------
   const refreshRow = useCallback(async (id: string) => {
+    refreshCounts();
+    if (viewRef.current !== 'todos') {
+      loadPage(true);
+      return;
+    }
     let row: ContactRow | null = null;
     try {
       row = await fetchContactRow(id);
@@ -219,7 +270,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       if (matchesStructured(row, f) && matchesText(row, f.query) && fits) return sortRows([row, ...prev]);
       return prev;
     });
-  }, []);
+  }, [loadPage, refreshCounts]);
 
   // ---------------- Tiempo real: solo se actualiza lo que cambió ----------------
   useEffect(() => {
@@ -231,6 +282,11 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       timer = null;
       const ids = [...pending];
       pending.clear();
+      refreshCounts();
+      if (viewRef.current !== 'todos') {
+        loadPage(true);
+        return;
+      }
       if (ids.length > 40) {
         // Muchos cambios juntos (ej. una importación): se recarga la primera página
         loadPage(true);
@@ -269,7 +325,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       if (timer) clearTimeout(timer);
       db.removeChannel(channel);
     };
-  }, [loadPage, loadTotal, refreshRow, reloadLabels, refreshCount]);
+  }, [loadPage, loadTotal, refreshRow, reloadLabels, refreshCount, refreshCounts]);
 
   // ---------------- Botón "Escribir" ----------------
   const handleWrite = useCallback(
@@ -295,72 +351,93 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
       {/* Encabezado */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-xl font-semibold">
+          <h1 className="flex items-center gap-2 text-lg font-semibold">
             <Building2 className="h-5 w-5" /> CRM Inmobiliario
           </h1>
-          <p className="text-xs text-slate-500">
-            {total !== null ? `${total} contactos en total` : '…'} · {userEmail}
-          </p>
+          <p className="text-xs tabular-nums text-slate-500">{total !== null ? `${total.toLocaleString('es-AR')} contactos` : '…'}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
+          {waState !== 'open' && waState !== null && (
+            <button
+              onClick={() => setShowWa(true)}
+              className="flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-sm text-red-700 hover:bg-red-100"
+              title="Los mensajes nuevos no están entrando al CRM"
+            >
+              <span className="h-2 w-2 rounded-full bg-red-500" /> WhatsApp desconectado
+            </button>
+          )}
           <button
             onClick={() => setShowNew(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
+            className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
           >
-            <UserPlus className="h-4 w-4" /> Nuevo contacto
-          </button>
-          <button
-            onClick={() => setShowImport(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
-          >
-            <FileUp className="h-4 w-4" /> Importar CSV / Pegar lista
+            <UserPlus className="h-4 w-4" /> Nuevo
           </button>
           <a
             href="/estadisticas"
-            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
           >
             <BarChart3 className="h-4 w-4" /> Métricas
           </a>
-          <button
-            onClick={() => setShowWa(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm hover:bg-slate-50"
-            title={waState === 'open' ? 'WhatsApp conectado' : 'Conectar WhatsApp'}
-          >
-            <span className="relative">
-              <MessageCircle className="h-4 w-4" />
-              <span
-                className={`absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full ring-2 ring-white ${
-                  waState === 'open' ? 'bg-green-500' : waState === 'connecting' ? 'bg-amber-400' : 'bg-slate-300'
-                }`}
-              />
-            </span>
-            WhatsApp
-          </button>
-          <button
-            onClick={() => {
-              loadPage(true);
-              reloadLabels();
-              loadTotal();
-            refreshCount();
-            }}
-            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
-            aria-label="Actualizar"
-            title="Actualizar"
-          >
-            <RefreshCw className="h-4 w-4" />
-          </button>
-          <button
-            onClick={onSignOut}
-            className="rounded-lg border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50"
-            aria-label="Salir"
-            title="Salir"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
+          <div className="relative">
+            <button
+              onClick={() => setMenu((m) => !m)}
+              className="flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
+              aria-expanded={menu}
+            >
+              Más <ChevronDown className="h-4 w-4" />
+            </button>
+            {menu && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
+                <div className="absolute right-0 z-40 mt-1 w-56 overflow-hidden rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
+                  {[
+                    { icon: Home, label: 'Propiedades', href: '/propiedades' },
+                    { icon: FileUp, label: 'Importar contactos', action: () => setShowImport(true) },
+                    { icon: MessageSquareText, label: showTemplate ? 'Ocultar mensaje base' : 'Editar mensaje base', action: () => setShowTemplate((v) => !v) },
+                    {
+                      icon: MessageCircle,
+                      label: waState === 'open' ? 'WhatsApp (conectado)' : 'Conectar WhatsApp',
+                      action: () => setShowWa(true),
+                    },
+                    {
+                      icon: RefreshCw,
+                      label: 'Actualizar',
+                      action: () => {
+                        loadPage(true);
+                        reloadLabels();
+                        loadTotal();
+                        refreshCount();
+                        refreshCounts();
+                      },
+                    },
+                    { icon: LogOut, label: 'Salir', action: onSignOut },
+                  ].map((it) =>
+                    it.href ? (
+                      <a key={it.label} href={it.href} className="flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50">
+                        <it.icon className="h-4 w-4 text-slate-500" /> {it.label}
+                      </a>
+                    ) : (
+                      <button
+                        key={it.label}
+                        onClick={() => {
+                          setMenu(false);
+                          it.action?.();
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
+                      >
+                        <it.icon className="h-4 w-4 text-slate-500" /> {it.label}
+                      </button>
+                    ),
+                  )}
+                  <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-400">{userEmail}</p>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      <TemplateBar value={template} onChange={updateTemplate} />
+      {showTemplate && <TemplateBar value={template} onChange={updateTemplate} />}
 
       <Filters
         query={queryInput}
@@ -385,9 +462,38 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
         </div>
       )}
 
+      {/* Vistas: todos / seguimientos */}
+      <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 text-sm" aria-label="Vistas">
+        {VIEWS.map((v) => {
+          const n = v.id === 'todos' ? null : counts?.[v.id];
+          const active = view === v.id;
+          const alert = v.id === 'vencidos' && (n ?? 0) > 0;
+          return (
+            <button
+              key={v.id}
+              onClick={() => setView(v.id)}
+              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 ${
+                active ? 'border-slate-900 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              {v.label}
+              {n !== null && n !== undefined && (
+                <span
+                  className={`rounded px-1.5 text-xs tabular-nums ${
+                    alert ? 'bg-red-100 text-red-700' : v.id === 'hoy' && n > 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {n.toLocaleString('es-AR')}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
         <span>
-          {matchCount !== null ? (
+          {view === 'todos' && matchCount !== null ? (
             <>
               <b className="text-slate-700">{matchCount.toLocaleString('es-AR')}</b> {matchCount === 1 ? 'resultado' : 'resultados'} ·{' '}
             </>
@@ -395,7 +501,7 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           {rows.length.toLocaleString('es-AR')} en pantalla
           {hasMore && rows.length > 0 ? ' (bajá para ver más)' : ''}
         </span>
-        <label className="flex items-center gap-1.5">
+        <label className={`flex items-center gap-1.5 ${view === 'todos' ? '' : 'invisible'}`}>
           Cargar de a
           <select
             value={pageSize}

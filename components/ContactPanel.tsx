@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Copy, History, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, CalendarClock, Copy, History, Home, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import NextActionBox from './NextActionBox';
 import LabelChip from './LabelChip';
 import { formatPhone } from '@/lib/phone';
 import { dateTime, relativeDay } from '@/lib/format';
@@ -15,8 +16,11 @@ import {
   fetchContact,
   fetchContactLabelIds,
   fetchNotes,
+  fetchContactSends,
   setContactLabel,
+  setNextAction,
   updateContact,
+  type ContactSend,
 } from '@/lib/data';
 import {
   CHANNELS,
@@ -61,17 +65,20 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
   const [messages, setMessages] = useState<Message[]>([]);
   const [msgLoading, setMsgLoading] = useState(false);
   const [msgMore, setMsgMore] = useState(false);
+  const [sends, setSends] = useState<ContactSend[]>([]);
+  const [actionHint, setActionHint] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError('');
-    Promise.all([fetchContact(contactId), fetchContactLabelIds(contactId), fetchNotes(contactId)])
-      .then(([c, ids, n]) => {
+    Promise.all([fetchContact(contactId), fetchContactLabelIds(contactId), fetchNotes(contactId), fetchContactSends(contactId)])
+      .then(([c, ids, n, sd]) => {
         if (cancelled) return;
         setContact(c);
         setLabelIds(ids);
         setNotes(n);
+        setSends(sd);
         setNameDraft(c.name ?? '');
       })
       .catch((e: Error) => !cancelled && setError(e.message))
@@ -155,6 +162,30 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
     await run(async () => {
       await updateContact(contact.id, { stage });
       setContact({ ...contact, stage });
+      onChanged(contact.id);
+      if ((stage === 'contactado' || stage === 'visito' || stage === 'negociacion') && !contact.next_action_at) setActionHint(true);
+    });
+  }
+
+  async function saveAction(at: string | null, note: string | null) {
+    if (!contact) return;
+    await run(async () => {
+      await setNextAction(contact.id, at, note);
+      setContact({ ...contact, next_action_at: at, next_action_note: at ? note?.trim() || null : null });
+      setActionHint(false);
+      onChanged(contact.id);
+    });
+  }
+
+  async function completeAction(result: string) {
+    if (!contact) return;
+    await run(async () => {
+      const body = `Hecho: ${contact.next_action_note || 'seguimiento'}${result.trim() ? ` — ${result.trim()}` : ''}`;
+      const n = await addNote(contact.id, body);
+      setNotes((prev) => [n, ...prev]);
+      await setNextAction(contact.id, null, null);
+      setContact({ ...contact, next_action_at: null, next_action_note: null });
+      setActionHint(true);
       onChanged(contact.id);
     });
   }
@@ -288,6 +319,21 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
               </div>
             </div>
 
+            {/* Próxima acción */}
+            <div>
+              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <CalendarClock className="h-3.5 w-3.5" /> Próxima acción
+              </h3>
+              <NextActionBox
+                key={contact.next_action_at ?? 'none'}
+                at={contact.next_action_at}
+                note={contact.next_action_note}
+                highlight={actionHint}
+                onSave={saveAction}
+                onDone={completeAction}
+              />
+            </div>
+
             {/* Etapa y origen */}
             <div className="space-y-3">
               <div>
@@ -320,6 +366,23 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
               </label>
             </div>
 
+            {/* Propiedades enviadas */}
+            {sends.length > 0 && (
+              <div>
+                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                  <Home className="h-3.5 w-3.5" /> Propiedades enviadas ({sends.length})
+                </h3>
+                <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
+                  {sends.map((sd) => (
+                    <li key={sd.property_id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                      <span className="truncate">{sd.title}</span>
+                      <span className="shrink-0 text-xs tabular-nums text-slate-500">{dateTime(sd.sent_at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {/* Etiquetas */}
             <div>
               <h3 className="mb-2 text-xs font-medium text-slate-500">Etiquetas (tocá para asignar o quitar)</h3>
@@ -350,7 +413,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
             {/* Notas */}
             <div>
               <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                <StickyNote className="h-3.5 w-3.5" /> Qué busca / notas
+                <StickyNote className="h-3.5 w-3.5" /> Notas
               </h3>
               <textarea
                 value={noteDraft}
@@ -389,10 +452,13 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
             </div>
 
             {/* Conversación */}
-            <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <details className="group">
+              <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900">
                 <History className="h-3.5 w-3.5" /> Conversación registrada
-              </h3>
+                {messages.length > 0 && <span className="tabular-nums">({messages.length}{msgMore ? '+' : ''})</span>}
+                <span className="ml-auto text-slate-400 group-open:hidden">ver</span>
+                <span className="ml-auto hidden text-slate-400 group-open:inline">ocultar</span>
+              </summary>
               {messages.length === 0 && !msgLoading && (
                 <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
                   Todavía no hay mensajes registrados con este contacto. Los nuevos aparecen acá solos.
@@ -426,7 +492,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                   Ver mensajes anteriores
                 </button>
               )}
-            </div>
+            </details>
 
             {/* Datos */}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200 p-3 text-xs">
