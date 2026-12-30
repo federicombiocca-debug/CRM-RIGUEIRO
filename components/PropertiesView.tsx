@@ -1,12 +1,22 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, Loader2, MessageCircle, Plus } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Loader2, MessageCircle, Plus, RefreshCw } from 'lucide-react';
 import Modal from './Modal';
 import PropertyForm from './PropertyForm';
 import LabelChip from './LabelChip';
-import { archiveProperty, deleteProperty, fetchProperties, markPropertySent, matchProperty, saveProperty } from '@/lib/data';
-import { applyTemplate, defaultPropertyMessage, propertySummary, relativeDay, searchSummary, waLink } from '@/lib/format';
+import {
+  archiveProperty,
+  deleteProperty,
+  fetchProperties,
+  fetchTokkoLastSync,
+  markPropertySent,
+  matchProperty,
+  saveProperty,
+  syncTokko,
+  type TokkoLog,
+} from '@/lib/data';
+import { applyTemplate, dateTime, defaultPropertyMessage, propertySummary, relativeDay, searchSummary, waLink } from '@/lib/format';
 import { formatPhone } from '@/lib/phone';
 import { STAGE_LABEL, type MatchRow, type Property } from '@/lib/types';
 
@@ -16,6 +26,10 @@ const BATCH_WARN = 20;
 function isRecent(iso: string | null): boolean {
   if (!iso) return false;
   return Date.now() - new Date(iso).getTime() < RECENT_DAYS * 24 * 3600 * 1000;
+}
+
+function isNew(p: Property): boolean {
+  return Date.now() - new Date(p.created_at).getTime() < 7 * 24 * 3600 * 1000;
 }
 
 function displayName(r: MatchRow): string {
@@ -35,6 +49,9 @@ export default function PropertiesView() {
   const [message, setMessage] = useState('');
   const [queue, setQueue] = useState<MatchRow[] | null>(null);
   const [error, setError] = useState('');
+  const [tokko, setTokko] = useState<TokkoLog | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [notice, setNotice] = useState('');
 
   const selected = props.find((p) => p.id === selectedId) ?? null;
 
@@ -54,6 +71,27 @@ export default function PropertiesView() {
   useEffect(() => {
     loadList();
   }, [loadList]);
+
+  useEffect(() => {
+    fetchTokkoLastSync().then(setTokko);
+  }, []);
+
+  async function runTokko() {
+    setSyncing(true);
+    setError('');
+    setNotice('');
+    const r = await syncTokko();
+    setSyncing(false);
+    if (r.error) {
+      setError(`Tokko: ${r.error}`);
+      return;
+    }
+    setNotice(
+      `Tokko: ${r.total ?? 0} publicadas · ${r.nuevas ?? 0} nuevas · ${r.actualizadas ?? 0} con cambios · ${r.archivadas ?? 0} archivadas (ya no están en Tokko).`,
+    );
+    setTokko({ ...r, ran_at: new Date().toISOString() });
+    loadList();
+  }
 
   useEffect(() => {
     if (!selected) {
@@ -130,7 +168,17 @@ export default function PropertiesView() {
             <p className="text-xs text-slate-500">Cargás la propiedad y el CRM te muestra a quién le sirve.</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-slate-500" title="Se actualiza sola todos los días a las 7 de la mañana">
+            {tokko?.ran_at ? `Tokko: ${dateTime(tokko.ran_at)}${tokko.error ? ' (con error)' : ''}` : 'Tokko: sin sincronizar'}
+          </span>
+          <button
+            onClick={runTokko}
+            disabled={syncing}
+            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+          >
+            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Traer de Tokko
+          </button>
           <label className="flex items-center gap-1.5 text-xs text-slate-600">
             <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Ver archivadas
           </label>
@@ -144,6 +192,7 @@ export default function PropertiesView() {
       </header>
 
       {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {notice && <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-700">{notice}</p>}
 
       <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
         {/* Lista de propiedades */}
@@ -174,10 +223,21 @@ export default function PropertiesView() {
                     }}
                     className={`block w-full px-3 py-2 text-left hover:bg-slate-50 ${p.id === selectedId ? 'bg-slate-100' : ''}`}
                   >
-                    <p className="truncate text-sm font-medium text-slate-900">{p.title}</p>
-                    <p className="truncate text-xs text-slate-500">
-                      {propertySummary(p)} · <span className="tabular-nums">{p.sends ?? 0}</span> enviados
-                    </p>
+                    <div className="flex items-center gap-2">
+                      {p.photo ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={p.photo} alt="" className="h-9 w-12 shrink-0 rounded object-cover" loading="lazy" />
+                      ) : null}
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-900">
+                          {isNew(p) && !archived && <span className="shrink-0 rounded bg-emerald-50 px-1 text-[10px] font-medium text-emerald-700">nueva</span>}
+                          <span className="truncate">{p.title}</span>
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {propertySummary(p)} · <span className="tabular-nums">{p.sends ?? 0}</span> enviados
+                        </p>
+                      </div>
+                    </div>
                   </button>
                 </li>
               ))}
@@ -193,6 +253,8 @@ export default function PropertiesView() {
                 <div>
                   <h2 className="font-semibold">{selected.title}</h2>
                   <p className="text-sm text-slate-600">{propertySummary(selected)}</p>
+                  {selected.address && <p className="text-xs text-slate-500">{selected.address}</p>}
+                  {selected.source === 'tokko' && <p className="text-xs text-slate-400">Viene de Tokko: los datos se actualizan solos.</p>}
                   {selected.link && (
                     <a href={selected.link} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500 underline">
                       Ver aviso <ExternalLink className="h-3 w-3" />

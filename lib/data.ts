@@ -527,3 +527,41 @@ export async function fetchRendimiento(from: string, to: string): Promise<Rendim
   if (error) return null;
   return data as Rendimiento;
 }
+
+// ------------------------------------------------------------------
+// v6 · Tokko Broker
+// ------------------------------------------------------------------
+export interface TokkoResult {
+  nuevas?: number;
+  actualizadas?: number;
+  archivadas?: number;
+  total?: number;
+  error?: string;
+}
+
+export async function syncTokko(): Promise<TokkoResult> {
+  const { data } = await supabase().auth.getSession();
+  const token = data.session?.access_token ?? '';
+  const res = await fetch('/api/tokko', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  try {
+    const body = (await res.json()) as TokkoResult;
+    if (!res.ok && !body.error) body.error = `Error ${res.status}`;
+    return body;
+  } catch {
+    return { error: `Error ${res.status}` };
+  }
+}
+
+export interface TokkoLog extends TokkoResult {
+  ran_at: string;
+}
+
+export async function fetchTokkoLastSync(): Promise<TokkoLog | null> {
+  const { data, error } = await supabase().rpc('tokko_last_sync');
+  if (error) return null;
+  return (data as TokkoLog) ?? null;
+}

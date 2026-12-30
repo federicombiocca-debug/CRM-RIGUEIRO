@@ -205,6 +205,9 @@ export interface Property {
   archived: boolean;
   created_at: string;
   sends?: number;
+  source?: 'manual' | 'tokko';
+  photo?: string | null;
+  address?: string | null;
 }
 
 export interface MatchRow {
