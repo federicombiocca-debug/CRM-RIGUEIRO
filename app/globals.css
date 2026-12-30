@@ -1,21 +1,140 @@
 @import "tailwindcss";
 
+/* ------------------------------------------------------------------
+   Rigueiro CRM · design tokens
+   Neutros fríos y nítidos + azul marino institucional como ancla.
+   ------------------------------------------------------------------ */
+@theme {
+  /* Marca */
+  --color-brand-50: #f1f5f8;
+  --color-brand-100: #e1e9ef;
+  --color-brand-200: #c2d1dd;
+  --color-brand-300: #94acbf;
+  --color-brand-400: #5d7f99;
+  --color-brand-500: #3b5f7b;
+  --color-brand-600: #284a64;
+  --color-brand-700: #1c3a52;
+  --color-brand-800: #132f44;
+  --color-brand-900: #0d2537;
+  --color-brand-950: #08182a;
+
+  /* Superficies */
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-sunken: #f1f3f5;
+  --color-line: rgb(15 23 42 / 0.08);
+  --color-line-strong: rgb(15 23 42 / 0.14);
+
+  /* Texto */
+  --color-ink: #0f172a;
+  --color-ink-2: #334155;
+  --color-ink-3: #64748b;
+  --color-ink-4: #94a3b8;
+
+  /* Semánticos desaturados */
+  --color-ok: #2f855a;
+  --color-ok-soft: #e8f3ec;
+  --color-warn: #b7791f;
+  --color-warn-soft: #fbf3e4;
+  --color-bad: #c2493d;
+  --color-bad-soft: #fbecea;
+  --color-info: #3b6ea5;
+  --color-info-soft: #eaf1f8;
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --shadow-overlay: 0 0 0 1px rgb(15 23 42 / 0.06), 0 4px 8px -2px rgb(15 23 42 / 0.08), 0 16px 32px -8px rgb(15 23 42 / 0.16);
+  --shadow-drawer: 0 0 0 1px rgb(15 23 42 / 0.06), -24px 0 48px -16px rgb(15 23 42 / 0.18);
+
+  --ease-crisp: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 :root {
   color-scheme: light;
 }
 
 html,
 body {
-  background: #f8fafc;
-  color: #0f172a;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Scroll fino en listas internas */
+.num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.tight {
+  letter-spacing: -0.025em;
+}
+
+.micro {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-3);
+}
+
+::selection {
+  background: var(--color-brand-100);
+  color: var(--color-brand-950);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-400);
+  outline-offset: 1px;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--color-brand-900);
+}
+
+textarea {
+  resize: none;
+}
+
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(15 23 42 / 0.15) transparent;
+}
 .thin-scroll::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .thin-scroll::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: rgb(15 23 42 / 0.15);
   border-radius: 999px;
+}
+
+/* Grilla de puntos para la pantalla de ingreso */
+.dot-grid {
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(rgb(13 37 55 / 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Skeleton con brillo discreto */
+@keyframes shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eef0f3 0%, #f6f7f9 45%, #eef0f3 90%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s linear infinite;
+}
+
+@keyframes spin-soft {
+  to { transform: rotate(360deg); }
+}
+.spin {
+  animation: spin-soft 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .spin { animation: none; }
 }

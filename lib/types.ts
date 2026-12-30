@@ -26,12 +26,31 @@ export const STAGE_LABEL: Record<Stage, string> = {
   frio: 'Frío',
 };
 export const STAGE_STYLE: Record<Stage, string> = {
-  nuevo: 'bg-sky-50 text-sky-700 ring-sky-200',
-  contactado: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
-  visito: 'bg-violet-50 text-violet-700 ring-violet-200',
-  negociacion: 'bg-amber-50 text-amber-700 ring-amber-200',
-  cerrado: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
-  frio: 'bg-slate-100 text-slate-600 ring-slate-200',
+  nuevo: 'bg-white text-stone-700 ring-stone-200',
+  contactado: 'bg-white text-stone-700 ring-stone-200',
+  visito: 'bg-white text-stone-700 ring-stone-200',
+  negociacion: 'bg-white text-stone-700 ring-stone-200',
+  cerrado: 'bg-white text-stone-700 ring-stone-200',
+  frio: 'bg-white text-stone-500 ring-stone-200',
+};
+
+/** Color de cada etapa (hex desaturado): de gris a azul marca; ámbar = negociación, verde = cerrado */
+export const STAGE_COLOR: Record<Stage, string> = {
+  nuevo: '#94a3b8',
+  contactado: '#5d7f99',
+  visito: '#284a64',
+  negociacion: '#c08a2e',
+  cerrado: '#2f855a',
+  frio: '#cbd5e1',
+};
+/** Compatibilidad: clase de fondo para el punto */
+export const STAGE_DOT: Record<Stage, string> = {
+  nuevo: 'bg-[#94a3b8]',
+  contactado: 'bg-[#5d7f99]',
+  visito: 'bg-[#284a64]',
+  negociacion: 'bg-[#c08a2e]',
+  cerrado: 'bg-[#2f855a]',
+  frio: 'bg-[#cbd5e1]',
 };
 
 // ---------- Origen del lead ----------

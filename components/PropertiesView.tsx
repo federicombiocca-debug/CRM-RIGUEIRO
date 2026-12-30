@@ -1,10 +1,21 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
+import { Archive, ArchiveRestore, ArrowUpRight, Building2, Home, MessageCircle, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, Loader2, MessageCircle, Plus, RefreshCw } from 'lucide-react';
+import AppShell from './AppShell';
 import Modal from './Modal';
 import PropertyForm from './PropertyForm';
-import LabelChip from './LabelChip';
+import Button from './ui/Button';
+import Badge from './ui/Badge';
+import EmptyState from './ui/EmptyState';
+import Popover, { MenuItem, MenuSeparator } from './ui/Popover';
+import Tooltip from './ui/Tooltip';
+import { AutoTextarea } from './ui/Input';
+import { Tabs } from './ui/Tabs';
+import { BASE, SPRING } from './ui/motion';
+import { cn } from './ui/cn';
+import { useToast } from './ui/Toast';
 import {
   archiveProperty,
   deleteProperty,
@@ -16,9 +27,9 @@ import {
   syncTokko,
   type TokkoLog,
 } from '@/lib/data';
-import { applyTemplate, dateTime, defaultPropertyMessage, propertySummary, relativeDay, searchSummary, waLink } from '@/lib/format';
+import { applyTemplate, dateTime, defaultPropertyMessage, labelColor, money, relativeDay, roomsText, searchSummary, waLink } from '@/lib/format';
 import { formatPhone } from '@/lib/phone';
-import { STAGE_LABEL, type MatchRow, type Property } from '@/lib/types';
+import { PROP_TYPE_LABEL, STAGE_COLOR, STAGE_LABEL, type MatchRow, type Property } from '@/lib/types';
 
 const RECENT_DAYS = 3;
 const BATCH_WARN = 20;
@@ -32,11 +43,30 @@ function isNew(p: Property): boolean {
   return Date.now() - new Date(p.created_at).getTime() < 7 * 24 * 3600 * 1000;
 }
 
-function displayName(r: MatchRow): string {
-  return r.has_name ? r.display_name : r.display_name !== r.phone ? `${r.display_name} (sin agendar)` : 'Sin nombre';
+function chips(p: Pick<Property, 'type' | 'rooms' | 'zone'>): string {
+  return [PROP_TYPE_LABEL[p.type] ?? p.type, p.rooms ? roomsText(p.rooms, p.rooms) : '', p.zone ?? ''].filter(Boolean).join(' · ');
+}
+
+function Thumb({ p, size = 'md' }: { p: Property; size?: 'md' | 'lg' }) {
+  const cls = size === 'lg' ? 'h-14 w-20' : 'h-11 w-14';
+  if (p.photo) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={p.photo} alt="" loading="lazy" className={cn(cls, 'shrink-0 rounded-md object-cover ring-1 ring-line')} />;
+  }
+  return (
+    <div className={cn(cls, 'flex shrink-0 items-center justify-center rounded-md bg-sunken ring-1 ring-inset ring-line')}>
+      <Building2 className="h-4 w-4 text-ink-4" />
+    </div>
+  );
+}
+
+function Name({ r }: { r: MatchRow }) {
+  if (r.has_name) return <span className="truncate font-medium text-ink">{r.display_name}</span>;
+  return <span className="truncate italic text-ink-3">{r.display_name !== r.phone ? r.display_name : 'Sin nombre'}</span>;
 }
 
 export default function PropertiesView() {
+  const toast = useToast();
   const [props, setProps] = useState<Property[]>([]);
   const [archived, setArchived] = useState(false);
   const [loadingList, setLoadingList] = useState(true);
@@ -51,7 +81,8 @@ export default function PropertiesView() {
   const [error, setError] = useState('');
   const [tokko, setTokko] = useState<TokkoLog | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingCounts, setPendingCounts] = useState<Record<string, number>>({});
 
   const selected = props.find((p) => p.id === selectedId) ?? null;
 
@@ -60,7 +91,11 @@ export default function PropertiesView() {
     try {
       const list = await fetchProperties(archived);
       setProps(list);
-      setSelectedId((cur) => (cur && list.some((p) => p.id === cur) ? cur : list[0]?.id ?? null));
+      const wanted = new URLSearchParams(window.location.search).get('id');
+      setSelectedId((cur) => {
+        if (wanted && list.some((p) => p.id === wanted)) return wanted;
+        return cur && list.some((p) => p.id === cur) ? cur : list[0]?.id ?? null;
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -72,32 +107,51 @@ export default function PropertiesView() {
     loadList();
   }, [loadList]);
 
+  // Candidatos pendientes de cada propiedad (en segundo plano, de a 4)
   useEffect(() => {
-    fetchTokkoLastSync().then(setTokko);
-  }, []);
+    if (!props.length) return;
+    let cancel = false;
+    const ids = props.slice(0, 60).map((p) => p.id);
+    (async () => {
+      for (let i = 0; i < ids.length && !cancel; i += 4) {
+        const chunk = ids.slice(i, i + 4);
+        const res = await Promise.all(chunk.map((id) => matchProperty(id).catch(() => [] as MatchRow[])));
+        if (cancel) return;
+        setPendingCounts((prev) => {
+          const next = { ...prev };
+          chunk.forEach((id, k) => (next[id] = res[k].filter((m) => !m.sent_at).length));
+          return next;
+        });
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [props]);
 
-  async function runTokko() {
+  const runTokko = useCallback(async () => {
     setSyncing(true);
     setError('');
-    setNotice('');
     const r = await syncTokko();
     setSyncing(false);
     if (r.error) {
       setError(`Tokko: ${r.error}`);
       return;
     }
-    const d = r.debug;
-    const diag =
-      d && !r.total
-        ? ` Diagnóstico: Tokko informa ${d.total_count ?? '?'} · recibidas ${d.recibidas} · dadas de baja ${d.descartadas_baja} · ` +
-          `estados ${Object.entries(d.estados).map(([k, v]) => `${k}: ${v}`).join(', ') || '—'} · respuestas ${d.http.join('/')}.`
-        : '';
-    setNotice(
-      `Tokko: ${r.total ?? 0} publicadas · ${r.nuevas ?? 0} nuevas · ${r.actualizadas ?? 0} con cambios · ${r.archivadas ?? 0} archivadas (ya no están en Tokko).${diag}`,
-    );
+    toast(`Tokko: ${r.total ?? 0} publicadas · ${r.nuevas ?? 0} nuevas · ${r.archivadas ?? 0} archivadas`);
     setTokko({ ...r, ran_at: new Date().toISOString() });
     loadList();
-  }
+  }, [loadList, toast]);
+
+  useEffect(() => {
+    fetchTokkoLastSync().then(setTokko);
+    const p = new URLSearchParams(window.location.search);
+    if (p.get('tokko') === '1') {
+      window.history.replaceState(null, '', '/propiedades');
+      void runTokko();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!selected) {
@@ -109,7 +163,11 @@ export default function PropertiesView() {
     setLoadingMatches(true);
     setError('');
     matchProperty(selected.id)
-      .then((m) => !cancel && setMatches(m))
+      .then((m) => {
+        if (cancel) return;
+        setMatches(m);
+        setPendingCounts((prev) => ({ ...prev, [selected.id]: m.filter((x) => !x.sent_at).length }));
+      })
       .catch((e: Error) => !cancel && setError(e.message))
       .finally(() => !cancel && setLoadingMatches(false));
     return () => {
@@ -130,11 +188,20 @@ export default function PropertiesView() {
     if (!selected || message === (selected.message || '')) return;
     try {
       const { id: _id, created_at: _c, archived: _a, sends: _s, ...rest } = selected;
+      void _id;
+      void _c;
+      void _a;
+      void _s;
       const p = await saveProperty({ ...rest, message }, selected.id);
       setProps((prev) => prev.map((x) => (x.id === p.id ? { ...x, message: p.message } : x)));
+      toast('Mensaje guardado');
     } catch (e) {
       setError((e as Error).message);
     }
+  }
+
+  function insertName() {
+    setMessage((m) => (m.includes('{nombre}') ? m : `Hola {nombre}, ${m.replace(/^Hola\s*,?\s*/i, '')}`));
   }
 
   const send = useCallback(
@@ -144,6 +211,7 @@ export default function PropertiesView() {
       const now = new Date().toISOString();
       setMatches((prev) => prev.map((m) => (m.id === r.id ? { ...m, sent_at: now, last_contacted_at: now } : m)));
       setProps((prev) => prev.map((p) => (p.id === selected.id ? { ...p, sends: (p.sends ?? 0) + (r.sent_at ? 0 : 1) } : p)));
+      setPendingCounts((prev) => ({ ...prev, [selected.id]: Math.max(0, (prev[selected.id] ?? 1) - (r.sent_at ? 0 : 1)) }));
       markPropertySent(selected.id, r.id).catch((e: Error) => setError(e.message));
     },
     [selected, message],
@@ -152,240 +220,321 @@ export default function PropertiesView() {
   async function toggleArchive() {
     if (!selected) return;
     await archiveProperty(selected.id, !selected.archived);
+    toast(selected.archived ? 'Propiedad reactivada' : 'Propiedad archivada');
     loadList();
   }
 
   async function remove() {
     if (!selected) return;
-    if (!window.confirm('¿Eliminar la propiedad y su registro de envíos?')) return;
     await deleteProperty(selected.id);
+    setConfirmDelete(false);
+    toast('Propiedad eliminada');
     loadList();
   }
 
+  const preview = pending.find((m) => m.has_name) ?? pending[0] ?? matches.find((m) => m.has_name) ?? matches[0];
+
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <a href="/" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Volver a contactos">
-            <ArrowLeft className="h-4 w-4" />
-          </a>
-          <div>
-            <h1 className="text-lg font-semibold">Propiedades</h1>
-            <p className="text-xs text-slate-500">Cargás la propiedad y el CRM te muestra a quién le sirve.</p>
-          </div>
+    <AppShell
+      active="propiedades"
+      fullHeight
+      onSync={runTokko}
+      syncLabel="Traer de Tokko"
+      primary={
+        <Button size="sm" variant="secondary" className="bg-white" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setForm({ open: true, edit: null })}>
+          <span className="hidden sm:inline">Nueva propiedad</span>
+        </Button>
+      }
+    >
+      {/* Encabezado de la vista */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 py-4">
+        <div>
+          <h1 className="tight text-[22px] font-semibold text-ink">Propiedades</h1>
+          <p className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-ink-3">
+            <span className={cn('h-1.5 w-1.5 rounded-full', tokko?.error ? 'bg-bad' : tokko?.ran_at ? 'bg-ok' : 'bg-ink-4')} />
+            {tokko?.ran_at ? (
+              <>
+                Tokko sincronizado <span className="num">{dateTime(tokko.ran_at)}</span>
+                {tokko.error ? ' · con error' : ''}
+              </>
+            ) : (
+              'Tokko sin sincronizar'
+            )}
+            <span className="text-ink-4">· se actualiza sola todos los días</span>
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-500" title="Se actualiza sola todos los días a las 7 de la mañana">
-            {tokko?.ran_at ? `Tokko: ${dateTime(tokko.ran_at)}${tokko.error ? ' (con error)' : ''}` : 'Tokko: sin sincronizar'}
-          </span>
-          <button
-            onClick={runTokko}
-            disabled={syncing}
-            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
-          >
-            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Traer de Tokko
-          </button>
-          <label className="flex items-center gap-1.5 text-xs text-slate-600">
-            <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Ver archivadas
+        <div className="flex items-center gap-2">
+          <label className="flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[12.5px] text-ink-2 hover:bg-sunken">
+            <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
+            Ver archivadas
           </label>
-          <button
-            onClick={() => setForm({ open: true, edit: null })}
-            className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <Plus className="h-4 w-4" /> Nueva propiedad
-          </button>
+          <Button size="md" variant="secondary" onClick={runTokko} disabled={syncing} icon={<RefreshCw className={cn('h-3.5 w-3.5', syncing && 'spin')} />}>
+            {syncing ? 'Sincronizando…' : 'Traer de Tokko'}
+          </Button>
         </div>
-      </header>
+      </div>
 
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-      {notice && <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-700">{notice}</p>}
+      <AnimatePresence>
+        {error && (
+          <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mb-3 shrink-0 overflow-hidden rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
 
-      <div className="grid gap-4 md:grid-cols-[18rem_1fr]">
-        {/* Lista de propiedades */}
-        <aside className="overflow-hidden rounded-md border border-slate-200 bg-white">
+      {/* Vista dividida */}
+      <div className="mb-4 grid min-h-0 flex-1 overflow-hidden rounded-lg bg-white ring-1 ring-line md:grid-cols-[340px_1fr]">
+        {/* Lista */}
+        <aside className="thin-scroll min-h-0 overflow-y-auto border-b border-line md:border-b-0 md:border-r">
           {loadingList ? (
-            <div className="space-y-2 p-3">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-10 animate-pulse rounded bg-slate-100" />
+            <div className="space-y-px">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <div key={i} className="flex gap-3 px-3 py-3">
+                  <div className="skeleton h-11 w-14" />
+                  <div className="flex-1 space-y-2 pt-1">
+                    <div className="skeleton h-3 w-40" />
+                    <div className="skeleton h-2.5 w-28" />
+                  </div>
+                </div>
               ))}
             </div>
           ) : props.length === 0 ? (
-            <div className="p-4 text-sm text-slate-500">
-              {archived ? 'No hay propiedades archivadas.' : 'Todavía no cargaste propiedades.'}
-              {!archived && (
-                <button onClick={() => setForm({ open: true, edit: null })} className="mt-2 block text-slate-900 underline">
-                  Cargar la primera
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon={<Home className="h-4 w-4" />}
+              title={archived ? 'No hay propiedades archivadas' : 'Todavía no hay propiedades'}
+              hint={archived ? undefined : 'Traelas de Tokko o cargá una a mano.'}
+              action={
+                !archived && (
+                  <Button size="sm" onClick={runTokko} icon={<RefreshCw className="h-3.5 w-3.5" />}>
+                    Traer de Tokko
+                  </Button>
+                )
+              }
+            />
           ) : (
-            <ul className="divide-y divide-slate-100">
-              {props.map((p) => (
-                <li key={p.id}>
-                  <button
-                    onClick={() => {
-                      setSelectedId(p.id);
-                      setTab('pendientes');
-                    }}
-                    className={`block w-full px-3 py-2 text-left hover:bg-slate-50 ${p.id === selectedId ? 'bg-slate-100' : ''}`}
-                  >
-                    <div className="flex items-center gap-2">
-                      {p.photo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={p.photo} alt="" className="h-9 w-12 shrink-0 rounded object-cover" loading="lazy" />
-                      ) : null}
-                      <div className="min-w-0">
-                        <p className="flex items-center gap-1.5 truncate text-sm font-medium text-slate-900">
-                          {isNew(p) && !archived && <span className="shrink-0 rounded bg-emerald-50 px-1 text-[10px] font-medium text-emerald-700">nueva</span>}
-                          <span className="truncate">{p.title}</span>
-                        </p>
-                        <p className="truncate text-xs text-slate-500">
-                          {propertySummary(p)} · <span className="tabular-nums">{p.sends ?? 0}</span> enviados
-                        </p>
-                      </div>
-                    </div>
-                  </button>
-                </li>
-              ))}
+            <ul className="p-1.5">
+              {props.map((p, i) => {
+                const on = p.id === selectedId;
+                const pend = pendingCounts[p.id];
+                return (
+                  <motion.li key={p.id} initial={i < 12 ? { opacity: 0, y: 3 } : false} animate={{ opacity: 1, y: 0 }} transition={{ ...BASE, delay: i < 12 ? i * 0.025 : 0 }}>
+                    <button
+                      onClick={() => {
+                        setSelectedId(p.id);
+                        setTab('pendientes');
+                      }}
+                      className="relative flex w-full gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-sunken/70"
+                    >
+                      {on && <motion.span layoutId="prop-selected" transition={SPRING} className="absolute inset-0 rounded-md bg-brand-50 ring-1 ring-inset ring-brand-100" />}
+                      <span className="relative">
+                        <Thumb p={p} />
+                      </span>
+                      <span className="relative min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className={cn('truncate text-[13px]', on ? 'font-semibold text-ink' : 'font-medium text-ink')}>{p.title}</span>
+                          {isNew(p) && !archived && <Badge tone="brand">Nueva</Badge>}
+                        </span>
+                        <span className="mt-0.5 flex items-center justify-between gap-2 text-[12px] text-ink-3">
+                          <span className="truncate">{chips(p)}</span>
+                          {p.price ? <span className="num shrink-0 text-ink-2">{money(p.price, p.currency)}</span> : null}
+                        </span>
+                        <span className="num mt-0.5 block text-[11.5px] text-ink-4">
+                          {pend === undefined ? '…' : `${pend} ${pend === 1 ? 'pendiente' : 'pendientes'}`} · {p.sends ?? 0} {p.sends === 1 ? 'enviado' : 'enviados'}
+                        </span>
+                      </span>
+                    </button>
+                  </motion.li>
+                );
+              })}
             </ul>
           )}
         </aside>
 
-        {/* Detalle + candidatos */}
-        {selected ? (
-          <section className="space-y-3">
-            <div className="rounded-md border border-slate-200 bg-white p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <h2 className="font-semibold">{selected.title}</h2>
-                  <p className="text-sm text-slate-600">{propertySummary(selected)}</p>
-                  {selected.address && <p className="text-xs text-slate-500">{selected.address}</p>}
-                  {selected.source === 'tokko' && <p className="text-xs text-slate-400">Viene de Tokko: los datos se actualizan solos.</p>}
-                  {selected.link && (
-                    <a href={selected.link} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500 underline">
-                      Ver aviso <ExternalLink className="h-3 w-3" />
-                    </a>
+        {/* Detalle */}
+        <section className="thin-scroll min-h-0 overflow-y-auto">
+          {!selected ? (
+            !loadingList && <EmptyState icon={<Home className="h-4 w-4" />} title="Elegí una propiedad" hint="El CRM te muestra a quién le sirve." />
+          ) : (
+            <motion.div key={selected.id} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={BASE}>
+              {/* Encabezado de la propiedad */}
+              <div className="flex items-start gap-4 border-b border-line px-5 py-4">
+                <Thumb p={selected} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <h2 className="tight truncate text-[17px] font-semibold text-ink">{selected.title}</h2>
+                  <p className="mt-0.5 text-[12.5px] text-ink-3">
+                    {chips(selected)}
+                    {selected.price ? <span className="num text-ink-2"> · {money(selected.price, selected.currency)}</span> : null}
+                    {selected.operation !== 'venta' && ' · alquiler'}
+                  </p>
+                  <div className="mt-1.5 flex items-center gap-3 text-[12px]">
+                    {selected.link && (
+                      <a href={selected.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-brand-700 hover:text-brand-900">
+                        Ver aviso <ArrowUpRight className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                    {selected.address && <span className="truncate text-ink-3">{selected.address}</span>}
+                    {selected.source === 'tokko' && <Badge>Tokko</Badge>}
+                  </div>
+                </div>
+                <Popover
+                  align="end"
+                  className="w-48"
+                  trigger={({ open, toggle }) => (
+                    <button
+                      onClick={toggle}
+                      className={cn('flex h-8 w-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-sunken hover:text-ink', open && 'bg-sunken text-ink')}
+                      aria-label="Más acciones"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
                   )}
-                </div>
-                <div className="flex gap-3 text-xs">
-                  <button onClick={() => setForm({ open: true, edit: selected })} className="text-slate-600 underline hover:text-slate-900">
-                    Editar
-                  </button>
-                  <button onClick={toggleArchive} className="text-slate-600 underline hover:text-slate-900">
-                    {selected.archived ? 'Reactivar' : 'Archivar'}
-                  </button>
-                  <button onClick={remove} className="text-red-600 underline hover:text-red-700">
-                    Eliminar
-                  </button>
-                </div>
+                >
+                  {(close) => (
+                    <div className="p-1">
+                      <MenuItem icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => (close(), setForm({ open: true, edit: selected }))}>
+                        Editar
+                      </MenuItem>
+                      <MenuItem
+                        icon={selected.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                        onClick={() => (close(), void toggleArchive())}
+                      >
+                        {selected.archived ? 'Reactivar' : 'Archivar'}
+                      </MenuItem>
+                      <MenuSeparator />
+                      <MenuItem danger icon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => (close(), setConfirmDelete(true))}>
+                        Eliminar…
+                      </MenuItem>
+                    </div>
+                  )}
+                </Popover>
               </div>
-              <label className="mt-3 block text-xs text-slate-500">
-                Mensaje ({'{nombre}'} se reemplaza por el nombre de cada cliente)
-                <textarea
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  onBlur={saveMessage}
-                  rows={3}
-                  className="mt-1 w-full resize-y rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-slate-500"
-                />
-              </label>
-            </div>
 
-            <div className="overflow-hidden rounded-md border border-slate-200 bg-white">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3">
-                <nav className="flex text-sm">
-                  {(['pendientes', 'enviados'] as const).map((t) => (
-                    <button
-                      key={t}
-                      onClick={() => setTab(t)}
-                      className={`-mb-px border-b-2 px-3 py-2 ${tab === t ? 'border-slate-900 font-medium' : 'border-transparent text-slate-500 hover:text-slate-900'}`}
-                    >
-                      {t === 'pendientes' ? 'Para enviar' : 'Ya enviados'}{' '}
-                      <span className="rounded bg-slate-100 px-1.5 text-xs tabular-nums text-slate-600">
-                        {(t === 'pendientes' ? pending.length : sent.length).toLocaleString('es-AR')}
-                      </span>
-                    </button>
-                  ))}
-                </nav>
-                {tab === 'pendientes' && (
-                  <div className="flex items-center gap-3 py-1.5">
-                    <label className="flex items-center gap-1.5 text-xs text-slate-600" title="Para no escribirle dos veces seguidas a la misma persona">
-                      <input type="checkbox" checked={hideRecent} onChange={(e) => setHideRecent(e.target.checked)} />
-                      Ocultar contactados en los últimos {RECENT_DAYS} días{hiddenRecent ? ` (${hiddenRecent})` : ''}
-                    </label>
-                    <button
-                      onClick={() => setQueue(pending)}
-                      disabled={!pending.length}
-                      className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
-                    >
-                      Enviar uno por uno
-                    </button>
+              {/* Composer */}
+              <div className="border-b border-line px-5 py-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="micro">Mensaje para los clientes</p>
+                  <button
+                    onClick={insertName}
+                    className="inline-flex h-6 items-center rounded-full bg-brand-50 px-2 text-[11.5px] font-medium text-brand-800 ring-1 ring-inset ring-brand-100 transition-colors hover:bg-brand-100"
+                    title="Se reemplaza por el nombre de cada cliente"
+                  >
+                    + nombre
+                  </button>
+                </div>
+                <AutoTextarea value={message} onChange={(e) => setMessage(e.target.value)} onBlur={saveMessage} minRows={2} maxRows={8} />
+                {preview && message.trim() && (
+                  <div className="mt-2.5 rounded-md bg-sunken px-3 py-2">
+                    <p className="micro mb-0.5">Vista previa · así lo recibe {preview.has_name ? preview.display_name.split(' ')[0] : 'el primer cliente'}</p>
+                    <p className="text-[12.5px] leading-relaxed text-ink-2">{applyTemplate(message, preview)}</p>
                   </div>
                 )}
               </div>
 
-              {loadingMatches ? (
-                <div className="space-y-px">
-                  {[0, 1, 2, 3, 4].map((i) => (
-                    <div key={i} className="h-11 animate-pulse bg-slate-50" />
-                  ))}
-                </div>
-              ) : shown.length === 0 ? (
-                <p className="px-3 py-6 text-sm text-slate-500">
-                  {tab === 'enviados'
-                    ? 'Todavía no se la mandaste a nadie.'
-                    : matches.length === 0
-                      ? 'Nadie coincide todavía. Completá "Qué busca" en la ficha de los clientes (o usá etiquetas como 2 AMB / 3 AMB).'
-                      : 'No quedan candidatos pendientes con este filtro.'}
-                </p>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {shown.map((r) => (
-                    <li key={r.id} className="flex items-center gap-3 px-3 py-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                          <span className={`font-medium ${r.has_name ? 'text-slate-900' : 'text-slate-500'}`}>{displayName(r)}</span>
-                          <span className="text-xs tabular-nums text-slate-500">{formatPhone(r.phone)}</span>
-                          <span className="text-xs text-slate-500">{STAGE_LABEL[r.stage]}</span>
-                          {r.budget_tight && <span className="rounded bg-amber-50 px-1.5 text-[11px] text-amber-800">presupuesto justo</span>}
-                        </p>
-                        <p className="truncate text-xs text-slate-600">{searchSummary(r) || 'Sin búsqueda cargada'}</p>
-                        {r.labels.length > 0 && (
-                          <div className="mt-0.5 flex flex-wrap gap-1">
-                            {r.labels.slice(0, 4).map((l) => (
-                              <LabelChip key={l.id} label={l} small />
-                            ))}
+              {/* Cola */}
+              <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b border-line bg-white/95 px-3 backdrop-blur">
+                <Tabs
+                  group="queue"
+                  value={tab}
+                  onChange={setTab}
+                  items={[
+                    { id: 'pendientes', label: 'Para enviar', count: pending.length },
+                    { id: 'enviados', label: 'Ya enviados', count: sent.length },
+                  ]}
+                />
+                {tab === 'pendientes' && (
+                  <div className="flex items-center gap-2 py-1.5">
+                    <Tooltip content="Para no escribirle dos veces seguidas a la misma persona">
+                      <label className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2 text-[12px] text-ink-2 hover:bg-sunken">
+                        <input type="checkbox" checked={hideRecent} onChange={(e) => setHideRecent(e.target.checked)} />
+                        Ocultar contactados hace menos de {RECENT_DAYS} días
+                        {hiddenRecent > 0 && <span className="num text-ink-4">({hiddenRecent})</span>}
+                      </label>
+                    </Tooltip>
+                    <Button size="sm" variant="primary" disabled={!pending.length} onClick={() => setQueue(pending)} icon={<MessageCircle className="h-3.5 w-3.5" />}>
+                      Enviar uno por uno
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={tab + (loadingMatches ? 'l' : '')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={BASE}>
+                  {loadingMatches ? (
+                    <div className="divide-y divide-line">
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <div key={i} className="flex items-center gap-4 px-5 py-3">
+                          <div className="flex-1 space-y-1.5">
+                            <div className="skeleton h-3 w-40" />
+                            <div className="skeleton h-2.5 w-56" />
                           </div>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-0.5">
-                        <button
-                          onClick={() => send(r)}
-                          className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 hover:border-green-600 hover:text-green-800"
+                          <div className="skeleton h-7 w-20" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : shown.length === 0 ? (
+                    <EmptyState
+                      icon={<MessageCircle className="h-4 w-4" />}
+                      title={tab === 'enviados' ? 'Todavía no se la mandaste a nadie' : matches.length === 0 ? 'Nadie coincide todavía' : 'No quedan pendientes'}
+                      hint={
+                        tab === 'enviados'
+                          ? undefined
+                          : matches.length === 0
+                            ? 'Los clientes aparecen cuando sus etiquetas coinciden (2 AMB, 3 AMB, PH…).'
+                            : hiddenRecent
+                              ? `Hay ${hiddenRecent} contactados hace poco: destildá el filtro para verlos.`
+                              : undefined
+                      }
+                    />
+                  ) : (
+                    <ul className="divide-y divide-line">
+                      {shown.map((r, i) => (
+                        <motion.li
+                          key={r.id}
+                          initial={i < 12 ? { opacity: 0, y: 3 } : false}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ ...BASE, delay: i < 12 ? i * 0.022 : 0 }}
+                          className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-5 py-2.5 transition-colors hover:bg-[#fafbfc] md:grid-cols-[minmax(180px,1.2fr)_110px_minmax(0,1.4fr)_auto]"
                         >
-                          <MessageCircle className="h-3.5 w-3.5" /> {r.sent_at ? 'Reenviar' : 'Enviar'}
-                        </button>
-                        <span className="text-[11px] tabular-nums text-slate-500">
-                          {r.sent_at
-                            ? `Enviado ${relativeDay(r.sent_at)}`
-                            : r.last_contacted_at
-                              ? `Contactado ${relativeDay(r.last_contacted_at)}`
-                              : 'Sin contactar'}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </section>
-        ) : (
-          !loadingList && (
-            <section className="rounded-md border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              Elegí o cargá una propiedad para ver a quién le sirve.
-            </section>
-          )
-        )}
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-2 text-[13.5px]">
+                              <Name r={r} />
+                              {r.budget_tight && <Badge tone="warn">presupuesto justo</Badge>}
+                            </p>
+                            <p className="num font-mono text-[11.5px] text-ink-3">{formatPhone(r.phone)}</p>
+                          </div>
+                          <span className="hidden items-center gap-1.5 text-[12px] text-ink-2 md:inline-flex">
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: STAGE_COLOR[r.stage] }} />
+                            {STAGE_LABEL[r.stage]}
+                          </span>
+                          <div className="hidden min-w-0 items-center gap-1 md:flex">
+                            {r.labels.slice(0, 3).map((l) => (
+                              <span key={l.id} className="inline-flex h-5 min-w-0 items-center gap-1 rounded bg-sunken px-1.5 text-[11.5px] text-ink-2">
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: labelColor(l.color, l.name) }} />
+                                <span className="truncate">{l.name}</span>
+                              </span>
+                            ))}
+                            {r.labels.length === 0 && <span className="truncate text-[12px] text-ink-3">{searchSummary(r) || '—'}</span>}
+                          </div>
+                          <div className="flex items-center justify-end gap-3">
+                            <span className="num hidden w-[120px] text-right text-[11.5px] text-ink-3 sm:block">
+                              {r.sent_at ? `Enviado ${relativeDay(r.sent_at)}` : r.last_contacted_at ? `Contactado ${relativeDay(r.last_contacted_at)}` : 'Sin contactar'}
+                            </span>
+                            <button
+                              onClick={() => send(r)}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-md bg-white px-2.5 text-[12.5px] font-medium text-ink-2 ring-1 ring-inset ring-line-strong transition-[background-color,color,transform] duration-150 hover:bg-brand-900 hover:text-white hover:ring-brand-900 active:scale-[0.985] group-hover:text-brand-900"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" /> {r.sent_at ? 'Reenviar' : 'Enviar'}
+                            </button>
+                          </div>
+                        </motion.li>
+                      ))}
+                    </ul>
+                  )}
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </section>
       </div>
 
       {form.open && (
@@ -393,12 +542,13 @@ export default function PropertiesView() {
           initial={form.edit}
           onClose={() => setForm({ open: false, edit: null })}
           onSaved={(p) => {
+            const wasEdit = Boolean(form.edit);
             setForm({ open: false, edit: null });
             setArchived(false);
             setSelectedId(p.id);
             setProps((prev) => [{ ...p, sends: prev.find((x) => x.id === p.id)?.sends ?? 0 }, ...prev.filter((x) => x.id !== p.id)]);
-            if (form.edit) {
-              // Si cambió la propiedad, se recalculan los candidatos
+            toast(wasEdit ? 'Propiedad actualizada' : 'Propiedad cargada');
+            if (wasEdit) {
               setMatches([]);
               setLoadingMatches(true);
               matchProperty(p.id)
@@ -411,16 +561,31 @@ export default function PropertiesView() {
         />
       )}
 
-      {queue && selected && (
-        <SendQueue
-          property={selected}
-          rows={queue}
-          message={message}
-          onSend={send}
-          onClose={() => setQueue(null)}
-        />
+      {confirmDelete && selected && (
+        <Modal
+          title="¿Eliminar esta propiedad?"
+          description={`${selected.title}. También se borra el registro de a quién se la mandaste. Si solo ya no está disponible, mejor archivala.`}
+          onClose={() => setConfirmDelete(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
+                Cancelar
+              </Button>
+              <Button variant="secondary" onClick={() => (setConfirmDelete(false), void toggleArchive())}>
+                Archivar
+              </Button>
+              <Button variant="danger" onClick={remove}>
+                Eliminar
+              </Button>
+            </>
+          }
+        >
+          <span />
+        </Modal>
       )}
-    </div>
+
+      {queue && selected && <SendQueue property={selected} rows={queue} message={message} onSend={send} onClose={() => setQueue(null)} />}
+    </AppShell>
   );
 }
 
@@ -444,69 +609,69 @@ function SendQueue({
   const [sentCount, setSentCount] = useState(0);
   const r = rows[i];
   const done = i >= rows.length;
-
   const next = () => setI((x) => x + 1);
 
   return (
-    <Modal title={`Enviar: ${property.title}`} onClose={onClose}>
-      {done ? (
-        <div className="space-y-3 py-4 text-center">
-          <p className="text-sm text-slate-700">
-            Listo. Enviaste <b className="tabular-nums">{sentCount}</b> de {rows.length}.
-          </p>
-          <button onClick={onClose} className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800">
-            Cerrar
-          </button>
+    <Modal title={`Enviar · ${property.title}`} description="Se abre WhatsApp con el mensaje armado; lo enviás vos." onClose={onClose}>
+      <div className="mb-4">
+        <div className="mb-1.5 flex items-center justify-between text-[12px] text-ink-3">
+          <span className="num">
+            {Math.min(i + 1, rows.length)} de {rows.length}
+          </span>
+          <span className="num">Enviados en esta tanda: {sentCount}</span>
         </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs tabular-nums text-slate-500">
-            <span>
-              {i + 1} de {rows.length}
-            </span>
-            <span>Enviados en esta tanda: {sentCount}</span>
-          </div>
-          <div className="h-1 overflow-hidden rounded bg-slate-100">
-            <div className="h-full bg-slate-900 transition-all" style={{ width: `${(i / rows.length) * 100}%` }} />
-          </div>
-
-          <div className="rounded-md border border-slate-200 p-3">
-            <p className="font-medium">{displayName(r)}</p>
-            <p className="text-xs tabular-nums text-slate-500">
-              {formatPhone(r.phone)} · {r.last_contacted_at ? `contactado ${relativeDay(r.last_contacted_at)}` : 'sin contactar'}
-            </p>
-            <p className="mt-1 text-xs text-slate-600">{searchSummary(r) || 'Sin búsqueda cargada'}</p>
-          </div>
-
-          <div className="whitespace-pre-wrap rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-800">{applyTemplate(message, r)}</div>
-
-          {sentCount >= BATCH_WARN && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              Ya van {sentCount} en esta tanda. Conviene hacer una pausa, contestar a los que respondieron y seguir más tarde.
-            </p>
-          )}
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                onSend(r);
-                setSentCount((n) => n + 1);
-                next();
-              }}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800"
-            >
-              <MessageCircle className="h-4 w-4" /> Abrir WhatsApp y pasar al siguiente
-            </button>
-            <button onClick={next} className="rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
-              Saltar
-            </button>
-          </div>
-          <p className="text-xs text-slate-500">
-            Se abre WhatsApp con el mensaje armado; lo enviás vos. Andá a tu ritmo y personalizá cuando puedas: así no parece envío masivo.
-          </p>
+        <div className="h-1 overflow-hidden rounded-full bg-sunken">
+          <motion.div className="h-full rounded-full bg-brand-900" animate={{ width: `${(Math.min(i, rows.length) / rows.length) * 100}%` }} transition={BASE} />
         </div>
-      )}
-      {!done && rows.length === 0 && <Loader2 className="h-4 w-4 animate-spin" />}
+      </div>
+
+      <AnimatePresence mode="wait">
+        {done ? (
+          <motion.div key="done" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="py-6 text-center">
+            <p className="text-[14px] font-medium text-ink">Listo</p>
+            <p className="num mt-1 text-[13px] text-ink-3">
+              Enviaste {sentCount} de {rows.length}.
+            </p>
+            <Button variant="primary" className="mt-4" onClick={onClose}>
+              Cerrar
+            </Button>
+          </motion.div>
+        ) : (
+          <motion.div key={r.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2 }} className="space-y-3">
+            <div className="rounded-lg px-3 py-2.5 ring-1 ring-inset ring-line">
+              <p className="text-[14px]">
+                <Name r={r} />
+              </p>
+              <p className="num mt-0.5 font-mono text-[12px] text-ink-3">
+                {formatPhone(r.phone)} · {r.last_contacted_at ? `contactado ${relativeDay(r.last_contacted_at)}` : 'sin contactar'}
+              </p>
+            </div>
+            <div className="whitespace-pre-wrap rounded-lg bg-sunken px-3 py-2.5 text-[13px] leading-relaxed text-ink-2">{applyTemplate(message, r)}</div>
+            {sentCount >= BATCH_WARN && (
+              <p className="rounded-md bg-warn-soft px-3 py-2 text-[12.5px] text-warn">
+                Ya van {sentCount} en esta tanda. Conviene pausar, contestar a los que respondieron y seguir más tarde.
+              </p>
+            )}
+            <div className="flex gap-2">
+              <Button
+                variant="primary"
+                className="flex-1"
+                icon={<MessageCircle className="h-4 w-4" />}
+                onClick={() => {
+                  onSend(r);
+                  setSentCount((n) => n + 1);
+                  next();
+                }}
+              >
+                Abrir WhatsApp y seguir
+              </Button>
+              <Button variant="secondary" onClick={next}>
+                Saltar
+              </Button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </Modal>
   );
 }

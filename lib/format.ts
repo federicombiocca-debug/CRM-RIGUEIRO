@@ -22,13 +22,8 @@ export function dateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('es-AR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${hhmm(d)}`;
 }
 
 /** Nombre "real" (si display_name es el teléfono, no hay nombre) */
@@ -121,7 +116,7 @@ export function nextActionInfo(iso: string | null | undefined): { text: string; 
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
   const diff = Math.round((startOfDay(d) - startOfDay(new Date())) / DAY);
-  const hour = d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  const hour = hhmm(d);
   const showHour = !(d.getHours() === 9 && d.getMinutes() === 0);
   let day: string;
   if (diff === 0) day = 'hoy';
@@ -157,4 +152,23 @@ export function quickDate(days: number): string {
     d.setHours(9, 0, 0, 0);
   }
   return d.toISOString();
+}
+
+/** Hora 24 h: "19:48" */
+export function hhmm(d: Date): string {
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Porcentaje pegado, es-AR: "87%", "4,2%" */
+export function pct(part: number, total: number): string {
+  if (!total) return '—';
+  const v = (part / total) * 100;
+  return `${v > 0 && v < 10 ? v.toFixed(1).replace('.', ',') : Math.round(v)}%`;
+}
+
+/** "30/12 19:48" */
+export function shortDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(d)}`;
 }

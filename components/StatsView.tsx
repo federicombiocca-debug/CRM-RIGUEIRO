@@ -1,21 +1,27 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, Download, Info, RefreshCw, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowLeft, ArrowUpRight, Download, Info, Loader2, RefreshCw, Search } from 'lucide-react';
-import { BarList, ChartCard, ColumnChart } from './Charts';
+import AppShell from './AppShell';
+import CountUp from './CountUp';
+import { BarList, ChartCard, SERIES, TimeBars } from './Charts';
+import { Segmented } from './ui/Tabs';
+import Tooltip from './ui/Tooltip';
+import { BASE, EASE } from './ui/motion';
+import { cn } from './ui/cn';
 import { fetchActivity, fetchFollowCounts, fetchRendimiento, fetchStats, STALE_DAYS, type ActivityRow, type Rendimiento, type Stats } from '@/lib/data';
-import { dateTime, labelColor } from '@/lib/format';
+import { dateTime, labelColor, pct } from '@/lib/format';
 import { formatPhone } from '@/lib/phone';
-import { CHANNEL_LABEL, STAGES, STAGE_LABEL, type Channel, type FollowCounts } from '@/lib/types';
+import { CHANNEL_LABEL, STAGES, STAGE_COLOR, STAGE_LABEL, type Channel, type FollowCounts } from '@/lib/types';
 
 const DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const DOW_FULL = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const MESES_FULL = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-/** Fecha local AAAA-MM-DD */
 function ymd(d: Date): string {
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function daysAgo(n: number): string {
   const d = new Date();
@@ -34,15 +40,13 @@ function minutes(v: number | null): string {
   return `${(v / 60 / 24).toFixed(1).replace('.', ',')} días`;
 }
 
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-
 type PresetKey = 'mes' | 'mes_pasado' | 'anio' | '30' | 'custom';
-const PRESETS: { key: PresetKey; label: string }[] = [
-  { key: 'mes', label: 'Este mes' },
-  { key: 'mes_pasado', label: 'Mes pasado' },
-  { key: 'anio', label: 'Este año' },
-  { key: '30', label: 'Últimos 30 días' },
-  { key: 'custom', label: 'Elegir fechas' },
+const PRESETS: { id: PresetKey; label: string }[] = [
+  { id: 'mes', label: 'Este mes' },
+  { id: 'mes_pasado', label: 'Mes pasado' },
+  { id: 'anio', label: 'Este año' },
+  { id: '30', label: 'Últimos 30 días' },
+  { id: 'custom', label: 'Elegir fechas' },
 ];
 
 function presetRange(key: PresetKey): [string, string] | null {
@@ -56,7 +60,6 @@ function presetRange(key: PresetKey): [string, string] | null {
   return null;
 }
 
-/** El período anterior, del mismo largo, para comparar */
 function previousRange(from: string, to: string): [string, string] {
   const [fy, fm, fd] = from.split('-').map(Number);
   const [ty, tm, td] = to.split('-').map(Number);
@@ -70,36 +73,48 @@ function previousRange(from: string, to: string): [string, string] {
   return [ymd(pf), ymd(pt)];
 }
 
-function pct(part: number, total: number): string {
-  if (!total) return '—';
-  const v = (part / total) * 100;
-  return `${v < 10 && v > 0 ? v.toFixed(1).replace('.', ',') : Math.round(v)} %`;
-}
-
-function Delta({ now, prev }: { now: number; prev: number | undefined }) {
+function Delta({ now, prev, range }: { now: number; prev: number | undefined; range: [string, string] }) {
   if (prev === undefined) return null;
-  if (!prev) return <span className="text-xs text-slate-400">sin datos del período anterior</span>;
+  const tip = `Período anterior (${dayLabel(range[0])} al ${dayLabel(range[1])}): ${prev.toLocaleString('es-AR')}`;
+  if (!prev) {
+    return (
+      <Tooltip content={tip}>
+        <span className="text-[11.5px] text-ink-4">sin datos previos</span>
+      </Tooltip>
+    );
+  }
   const d = Math.round(((now - prev) / prev) * 100);
-  if (d === 0) return <span className="text-xs text-slate-500">igual que el período anterior</span>;
   return (
-    <span className={`text-xs tabular-nums ${d > 0 ? 'text-emerald-700' : 'text-red-700'}`}>
-      {d > 0 ? '▲' : '▼'} {Math.abs(d)} % vs período anterior ({prev.toLocaleString('es-AR')})
-    </span>
+    <Tooltip content={tip}>
+      <span
+        className={cn(
+          'num inline-flex h-5 cursor-default items-center rounded px-1.5 text-[11.5px] font-medium',
+          d > 0 ? 'bg-ok-soft text-ok' : d < 0 ? 'bg-bad-soft text-bad' : 'bg-sunken text-ink-3',
+        )}
+      >
+        {d > 0 ? '+' : ''}
+        {d}% vs anterior
+      </span>
+    </Tooltip>
   );
 }
 
-function Figure({ label, value, sub, delta }: { label: string; value: string; sub?: string; delta?: React.ReactNode }) {
+function Kpi({ label, value, sub, delta, i }: { label: string; value: string; sub?: string; delta?: React.ReactNode; i: number }) {
   return (
-    <div className="bg-white px-4 py-3">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className="mt-0.5 text-2xl font-semibold tabular-nums text-slate-900">{value}</p>
-      {sub && <p className="text-xs text-slate-500">{sub}</p>}
-      <div className="mt-0.5">{delta}</div>
-    </div>
+    <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ ...BASE, delay: i * 0.03 }} className="px-5 py-4">
+      <p className="text-[12px] font-medium text-ink-3">{label}</p>
+      <p className="tight num mt-1.5 text-[30px] font-semibold leading-none text-ink">
+        <CountUp text={value} />
+      </p>
+      <div className="mt-2 flex min-h-5 flex-wrap items-center gap-2">
+        {delta}
+        {sub && <span className="text-[11.5px] text-ink-3">{sub}</span>}
+      </div>
+    </motion.div>
   );
 }
 
-export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
+export default function StatsView() {
   const [preset, setPreset] = useState<PresetKey>('anio');
   const [from, setFrom] = useState(() => presetRange('anio')![0]);
   const [to, setTo] = useState(() => presetRange('anio')![1]);
@@ -112,6 +127,7 @@ export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
   const [actQuery, setActQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState(false);
 
   function choosePreset(key: PresetKey) {
     setPreset(key);
@@ -121,6 +137,8 @@ export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
       setTo(r[1]);
     }
   }
+
+  const prevR = useMemo(() => previousRange(from, to), [from, to]);
 
   const load = () => {
     setLoading(true);
@@ -155,11 +173,12 @@ export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
   const perDay = s?.por_dia ?? [];
   const months = rend?.por_mes ?? [];
   const monthly = months.length >= 2;
+  const nuevos = rend?.nuevos ?? s?.nuevos ?? 0;
 
-  const firstMsg = s?.primer_mensaje ? new Date(s.primer_mensaje) : null;
-  const partial = s && (!firstMsg || ymd(firstMsg) > s.desde);
   const histFrom = rend?.desde_historial ? new Date(rend.desde_historial) : null;
   const histPartial = rend && (!histFrom || ymd(histFrom) > from);
+  const firstMsg = s?.primer_mensaje ? new Date(s.primer_mensaje) : null;
+  const msgPartial = s && (!firstMsg || ymd(firstMsg) > s.desde);
 
   const filteredActivity = useMemo(() => {
     const q = actQuery.trim().toLowerCase();
@@ -173,15 +192,7 @@ export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
     const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`;
     const head = ['Fecha', 'Contacto', 'Teléfono', 'Quién escribió', 'Mensaje', 'Etapa', 'Etiquetas'];
     const lines = filteredActivity.map((a) =>
-      [
-        new Date(a.ts).toLocaleString('es-AR'),
-        a.display_name,
-        `+${a.phone}`,
-        a.direction === 'inbound' ? 'Cliente' : 'Vos',
-        a.body,
-        STAGE_LABEL[a.stage] ?? a.stage,
-        a.labels ?? '',
-      ]
+      [dateTime(a.ts), a.display_name, `+${a.phone}`, a.direction === 'inbound' ? 'Cliente' : 'Vos', a.body, STAGE_LABEL[a.stage] ?? a.stage, a.labels ?? '']
         .map(esc)
         .join(';'),
     );
@@ -194,340 +205,433 @@ export default function StatsView({ onSignOut }: { onSignOut: () => void }) {
     URL.revokeObjectURL(url);
   }
 
-  const nuevos = rend?.nuevos ?? s?.nuevos ?? 0;
-  const origen = Object.entries(rend?.origen_nuevos ?? {})
-    .map(([k, v]) => ({ label: CHANNEL_LABEL[k as Channel] ?? k, value: Number(v) }))
-    .sort((a, b) => b.value - a.value);
-  const cierresOrigen = rend?.origen_cierres ?? {};
+  // Embudo con conversión entre pasos
+  const funnel = [
+    { label: 'Consultas nuevas', step: '', value: nuevos },
+    { label: 'Contactados', step: 'fue contactado', value: rend?.contactados ?? 0 },
+    { label: 'Visitaron', step: 'visitó', value: rend?.visitas ?? 0 },
+    { label: 'En negociación', step: 'pasó a negociación', value: rend?.negociaciones ?? 0 },
+    { label: 'Cerraron', step: 'cerró', value: rend?.cierres ?? 0 },
+  ];
+  const funnelMax = Math.max(1, ...funnel.map((f) => f.value));
+
+  // Origen: consultas y cierres por canal
+  const origin = Object.entries(rend?.origen_nuevos ?? {})
+    .map(([k, v]) => ({ key: k, label: CHANNEL_LABEL[k as Channel] ?? k, consultas: Number(v), cierres: Number(rend?.origen_cierres?.[k] ?? 0) }))
+    .sort((a, b) => b.consultas - a.consultas);
+  const originMax = Math.max(1, ...origin.map((o) => o.consultas));
+
+  const activeBase = s ? STAGES.filter((st) => st !== 'cerrado' && st !== 'frio').reduce((acc, st) => acc + (s.por_etapa[st] ?? 0), 0) : 0;
+
+  const chipsData = [
+    { n: s?.esperando_respuesta ?? 0, label: 'esperan respuesta', href: '/', tone: 'bad' as const },
+    { n: follow?.vencidos ?? 0, label: 'vencidos', href: '/?vista=vencidos', tone: 'bad' as const },
+    { n: follow?.hoy ?? 0, label: 'para hoy', href: '/?vista=hoy', tone: 'warn' as const },
+    { n: follow?.sin_contacto ?? 0, label: `sin contacto +${STALE_DAYS} días`, href: '/?vista=sin_contacto', tone: 'plain' as const },
+  ];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-3 py-4 sm:px-6 sm:py-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <a href="/" className="mb-1 inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
-            <ArrowLeft className="h-3.5 w-3.5" /> Volver a contactos
-          </a>
-          <h1 className="text-lg font-semibold">Métricas</h1>
-          <p className="text-xs tabular-nums text-slate-500">
-            {dayLabel(from, false)} al {dayLabel(to, false)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex overflow-x-auto rounded-md border border-slate-300 bg-white text-sm">
-            {PRESETS.map((p) => (
-              <button
-                key={p.key}
-                onClick={() => choosePreset(p.key)}
-                className={`whitespace-nowrap border-r border-slate-200 px-3 py-1.5 last:border-r-0 ${
-                  preset === p.key ? 'bg-slate-900 font-medium text-white' : 'text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          {preset === 'custom' && (
-            <div className="flex items-center gap-1 text-sm">
-              <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1" />
-              <span className="text-slate-400">a</span>
-              <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1" />
-            </div>
-          )}
-          <button onClick={load} className="rounded-md border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50" aria-label="Actualizar" title="Actualizar">
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          </button>
-          <button onClick={onSignOut} className="hidden text-xs text-slate-500 underline sm:block">
-            Salir
-          </button>
-        </div>
-      </header>
-
-      {error && <p className="rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
-      {!s && loading && (
-        <div className="space-y-3">
-          <div className="h-24 animate-pulse rounded-md bg-slate-100" />
-          <div className="h-56 animate-pulse rounded-md bg-slate-100" />
-        </div>
-      )}
-
-      {s && (
-        <>
-          {/* 1. Resumen */}
-          <section className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-slate-200 bg-slate-200 lg:grid-cols-4">
-            <Figure label="Consultas nuevas" value={nuevos.toLocaleString('es-AR')} delta={<Delta now={nuevos} prev={prevRend?.nuevos ?? prevStats?.nuevos} />} />
-            <Figure
-              label="Respondiste"
-              value={s.tasa_respuesta === null ? '—' : `${Math.round(s.tasa_respuesta)} %`}
-              sub={`1.ª respuesta en ${minutes(s.primera_respuesta_min_mediana)} (mediana)`}
-            />
-            <Figure
-              label="Visitas"
-              value={(rend?.visitas ?? 0).toLocaleString('es-AR')}
-              sub={`${pct(rend?.visitas ?? 0, nuevos)} de las consultas`}
-              delta={<Delta now={rend?.visitas ?? 0} prev={prevRend?.visitas} />}
-            />
-            <Figure
-              label="Cierres"
-              value={(rend?.cierres ?? 0).toLocaleString('es-AR')}
-              sub={`${pct(rend?.cierres ?? 0, nuevos)} de las consultas`}
-              delta={<Delta now={rend?.cierres ?? 0} prev={prevRend?.cierres} />}
-            />
-          </section>
-
-          {(histPartial || partial) && (
-            <p className="flex items-start gap-2 text-xs text-slate-500">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                {histPartial &&
-                  `Visitas y cierres se cuentan desde ${histFrom ? `el ${histFrom.toLocaleDateString('es-AR')}` : 'que ejecutes v5.sql'}: cada vez que cambiás la etapa de un contacto (Visitó, Cerrado) queda registrado. `}
-                {partial && firstMsg && `Los mensajes se registran desde el ${firstMsg.toLocaleDateString('es-AR')}.`}
-              </span>
+    <AppShell active="metricas" onSync={load} syncLabel="Actualizar métricas">
+      <div className="pb-12 pt-6">
+        <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="tight text-[22px] font-semibold text-ink">Métricas</h1>
+            <p className="num mt-0.5 text-[12.5px] text-ink-3">
+              {dayLabel(from, false)} al {dayLabel(to, false)}
             </p>
-          )}
-
-          {/* 2. Pendientes de hoy */}
-          <section className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-md border border-slate-200 bg-white px-4 py-3 text-sm">
-            <span className="font-medium text-slate-900">Para ponerte al día</span>
-            <a href="/" className="tabular-nums text-slate-700 hover:underline">
-              <b className={s.esperando_respuesta ? 'text-red-700' : ''}>{s.esperando_respuesta.toLocaleString('es-AR')}</b> esperan tu respuesta
-            </a>
-            {follow && (
-              <>
-                <a href="/" className="tabular-nums text-slate-700 hover:underline">
-                  <b className={follow.vencidos ? 'text-red-700' : ''}>{follow.vencidos.toLocaleString('es-AR')}</b> seguimientos vencidos
-                </a>
-                <a href="/" className="tabular-nums text-slate-700 hover:underline">
-                  <b>{follow.hoy.toLocaleString('es-AR')}</b> para hoy
-                </a>
-                <a href="/" className="tabular-nums text-slate-700 hover:underline">
-                  <b>{follow.sin_contacto.toLocaleString('es-AR')}</b> activos sin contacto hace +{STALE_DAYS} días
-                </a>
-              </>
-            )}
-          </section>
-
-          {/* 3. Conversión */}
-          <ChartCard
-            title="De consulta a cierre"
-            subtitle="Cuántos avanzaron en el período (cada contacto cuenta una vez por etapa)"
-            table={{
-              head: ['Paso', 'Contactos', '% de las consultas'],
-              rows: [
-                ['Consultas nuevas', nuevos, '100 %'],
-                ['Contactados', rend?.contactados ?? 0, pct(rend?.contactados ?? 0, nuevos)],
-                ['Visitaron', rend?.visitas ?? 0, pct(rend?.visitas ?? 0, nuevos)],
-                ['En negociación', rend?.negociaciones ?? 0, pct(rend?.negociaciones ?? 0, nuevos)],
-                ['Cerraron', rend?.cierres ?? 0, pct(rend?.cierres ?? 0, nuevos)],
-                ['Pasaron a Frío', rend?.frios ?? 0, pct(rend?.frios ?? 0, nuevos)],
-              ],
-            }}
-          >
-            <BarList
-              unit="contactos"
-              data={[
-                { label: 'Consultas nuevas', value: nuevos },
-                { label: 'Visitaron', value: rend?.visitas ?? 0, detail: pct(rend?.visitas ?? 0, nuevos) },
-                { label: 'En negociación', value: rend?.negociaciones ?? 0, detail: pct(rend?.negociaciones ?? 0, nuevos) },
-                { label: 'Cerraron', value: rend?.cierres ?? 0, detail: pct(rend?.cierres ?? 0, nuevos) },
-              ]}
-            />
-          </ChartCard>
-
-          {/* 4. Evolución */}
-          {monthly ? (
-            <ChartCard
-              title="Consultas nuevas, mes a mes"
-              subtitle="Ver como tabla para visitas y cierres de cada mes"
-              table={{
-                head: ['Mes', 'Consultas', 'Visitas', 'Cierres'],
-                rows: months.map((m) => {
-                  const [y, mm] = m.mes.split('-').map(Number);
-                  return [`${MESES[mm - 1]} ${y}`, m.nuevos, m.visitas, m.cierres];
-                }),
-              }}
-            >
-              <ColumnChart
-                data={months.map((m) => {
-                  const [y, mm] = m.mes.split('-').map(Number);
-                  return { label: MESES[mm - 1], tooltip: `${MESES[mm - 1]} ${y} · ${m.visitas} visitas · ${m.cierres} cierres`, value: m.nuevos };
-                })}
-                unit="consultas"
-              />
-            </ChartCard>
-          ) : (
-            <ChartCard
-              title="Consultas recibidas, por día"
-              subtitle="Personas distintas que te escribieron cada día"
-              table={{
-                head: ['Día', 'Personas', 'Mensajes', 'Consultas nuevas'],
-                rows: perDay.map((d) => [dayLabel(d.dia, false), d.escribieron, d.mensajes, d.nuevos]),
-              }}
-            >
-              <ColumnChart
-                data={perDay.map((d) => ({ label: dayLabel(d.dia), tooltip: dayLabel(d.dia, false), value: d.escribieron }))}
-                unit="personas"
-                labelEvery={perDay.length > 14 ? 7 : 1}
-              />
-            </ChartCard>
-          )}
-
-          {/* 5. Origen y búsqueda */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ChartCard
-              title="De dónde vienen las consultas"
-              subtitle="Consultas nuevas del período · al lado, cuántas cerraron"
-              table={{
-                head: ['Origen', 'Consultas', 'Cierres'],
-                rows: origen.map((o) => {
-                  const key = Object.keys(rend?.origen_nuevos ?? {}).find((k) => (CHANNEL_LABEL[k as Channel] ?? k) === o.label) ?? '';
-                  return [o.label, o.value, Number(cierresOrigen[key] ?? 0)];
-                }),
-              }}
-            >
-              {origen.length ? (
-                <BarList
-                  unit="consultas"
-                  data={origen.map((o) => {
-                    const key = Object.keys(rend?.origen_nuevos ?? {}).find((k) => (CHANNEL_LABEL[k as Channel] ?? k) === o.label) ?? '';
-                    const c = Number(cierresOrigen[key] ?? 0);
-                    return { ...o, detail: c ? `${c} cierres` : undefined };
-                  })}
-                />
-              ) : (
-                <p className="py-6 text-center text-sm text-slate-500">Sin consultas nuevas en el período.</p>
-              )}
-            </ChartCard>
-
-            <ChartCard
-              title="Qué buscan (etiquetas)"
-              subtitle="Clientes activos con cada etiqueta (toda la base)"
-              table={{ head: ['Etiqueta', 'Activos', 'Total'], rows: s.por_etiqueta.map((l) => [l.nombre, l.activos, l.total]) }}
-            >
-              <BarList
-                unit="activos"
-                data={[...s.por_etiqueta]
-                  .sort((a, b) => b.activos - a.activos)
-                  .slice(0, 8)
-                  .map((l) => ({ label: l.nombre, value: l.activos, dot: labelColor(l.color, l.nombre), detail: `${l.total.toLocaleString('es-AR')} en total` }))}
-              />
-            </ChartCard>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented group="period" items={PRESETS} value={preset} onChange={choosePreset} />
+            <AnimatePresence>
+              {preset === 'custom' && (
+                <motion.div initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className="flex items-center gap-1 text-[12.5px]">
+                  <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="num h-8 rounded-md bg-white px-2 ring-1 ring-inset ring-line-strong" />
+                  <span className="text-ink-4">a</span>
+                  <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="num h-8 rounded-md bg-white px-2 ring-1 ring-inset ring-line-strong" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <button
+              onClick={load}
+              className="flex h-8 w-8 items-center justify-center rounded-md bg-white text-ink-3 ring-1 ring-inset ring-line-strong transition-colors hover:bg-sunken hover:text-ink"
+              aria-label="Actualizar"
+              title="Actualizar"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'spin')} />
+            </button>
+          </div>
+        </div>
 
-          {/* 6. Más detalle */}
-          <details className="group rounded-md border border-slate-200 bg-white">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
-              Más detalle: etapas de toda la base, días y horarios, registro de mensajes
-              <span className="text-xs font-normal text-slate-400 group-open:hidden">ver</span>
-              <span className="hidden text-xs font-normal text-slate-400 group-open:inline">ocultar</span>
-            </summary>
-            <div className="space-y-4 border-t border-slate-200 p-4">
+        {error && <p className="mb-4 rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">{error}</p>}
+
+        {!s ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg bg-line ring-1 ring-line lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="space-y-3 bg-white px-5 py-5">
+                  <div className="skeleton h-3 w-24" />
+                  <div className="skeleton h-7 w-16" />
+                  <div className="skeleton h-3 w-28" />
+                </div>
+              ))}
+            </div>
+            <div className="skeleton h-64 w-full" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* KPIs */}
+            <section className="overflow-hidden rounded-lg bg-white ring-1 ring-line">
+              <div className="grid grid-cols-2 divide-line lg:grid-cols-4 lg:divide-x [&>*:nth-child(-n+2)]:max-lg:border-b [&>*:nth-child(odd)]:max-lg:border-r [&>*]:border-line">
+                <Kpi i={0} label="Consultas nuevas" value={nuevos.toLocaleString('es-AR')} delta={<Delta now={nuevos} prev={prevRend?.nuevos ?? prevStats?.nuevos} range={prevR} />} />
+                <Kpi
+                  i={1}
+                  label="Tasa de respuesta"
+                  value={s.tasa_respuesta === null ? '—' : `${Math.round(s.tasa_respuesta)}%`}
+                  sub={`1.ª respuesta: ${minutes(s.primera_respuesta_min_mediana)}`}
+                />
+                <Kpi
+                  i={2}
+                  label="Visitas"
+                  value={(rend?.visitas ?? 0).toLocaleString('es-AR')}
+                  sub={`${pct(rend?.visitas ?? 0, nuevos)} de las consultas`}
+                  delta={<Delta now={rend?.visitas ?? 0} prev={prevRend?.visitas} range={prevR} />}
+                />
+                <Kpi
+                  i={3}
+                  label="Cierres"
+                  value={(rend?.cierres ?? 0).toLocaleString('es-AR')}
+                  sub={`${pct(rend?.cierres ?? 0, nuevos)} de las consultas`}
+                  delta={<Delta now={rend?.cierres ?? 0} prev={prevRend?.cierres} range={prevR} />}
+                />
+              </div>
+              {(histPartial || msgPartial) && (
+                <div className="flex items-center gap-1.5 border-t border-line bg-canvas px-5 py-2 text-[11.5px] text-ink-3">
+                  <Info className="h-3.5 w-3.5 shrink-0" />
+                  {histPartial && <span>Visitas y cierres se cuentan desde el {histFrom ? histFrom.toLocaleDateString('es-AR') : 'próximo cambio de etapa'}.</span>}
+                  {msgPartial && firstMsg && <span>Mensajes registrados desde el {firstMsg.toLocaleDateString('es-AR')}.</span>}
+                </div>
+              )}
+            </section>
+
+            {/* Para ponerte al día */}
+            <section className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-[12.5px] font-medium text-ink-2">Para ponerte al día</span>
+              {chipsData.map((c, i) => (
+                <motion.a
+                  key={c.label}
+                  href={c.href}
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ ...BASE, delay: 0.1 + i * 0.03 }}
+                  className="group inline-flex h-7 items-center gap-1.5 rounded-full bg-white pl-1 pr-2.5 text-[12.5px] text-ink-2 ring-1 ring-inset ring-line-strong transition-[background-color,transform] duration-150 hover:bg-sunken hover:text-ink active:scale-[0.985]"
+                >
+                  <span
+                    className={cn(
+                      'num flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11.5px] font-semibold',
+                      c.n > 0 && c.tone === 'bad' ? 'bg-bad-soft text-bad' : c.n > 0 && c.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-sunken text-ink-2',
+                    )}
+                  >
+                    {c.n.toLocaleString('es-AR')}
+                  </span>
+                  {c.label}
+                  <ArrowUpRight className="h-3 w-3 text-ink-4 transition-transform group-hover:-translate-y-px group-hover:translate-x-px" />
+                </motion.a>
+              ))}
+            </section>
+
+            <div className="grid gap-4 lg:grid-cols-[1fr_1.35fr]">
+              {/* Embudo */}
               <ChartCard
-                title="Contactos por etapa hoy"
-                subtitle={`Toda la base: ${s.total_contactos.toLocaleString('es-AR')} contactos (${s.sin_nombre.toLocaleString('es-AR')} sin nombre)`}
-                table={{ head: ['Etapa', 'Contactos'], rows: STAGES.map((st) => [STAGE_LABEL[st], s.por_etapa[st] ?? 0]) }}
+                title="De consulta a cierre"
+                subtitle="Cuántos avanzaron en el período y qué parte pasó al paso siguiente"
+                table={{
+                  head: ['Paso', 'Contactos', '% de consultas', '% del paso anterior'],
+                  rows: funnel.map((f, i) => [f.label, f.value, i === 0 ? '100%' : pct(f.value, nuevos), i === 0 ? '—' : pct(f.value, funnel[i - 1].value)]),
+                }}
               >
-                <BarList unit="contactos" data={STAGES.map((st) => ({ label: STAGE_LABEL[st], value: s.por_etapa[st] ?? 0 }))} />
+                <ol className="space-y-1">
+                  {funnel.map((f, i) => (
+                    <li key={f.label}>
+                      {i > 0 && (
+                        <p className="num py-0.5 pl-[120px] text-[11px] text-ink-4">
+                          ↓ {pct(f.value, funnel[i - 1].value)} {f.step}
+                        </p>
+                      )}
+                      <div className="grid grid-cols-[112px_1fr_48px] items-center gap-2 text-[12.5px]">
+                        <span className="truncate text-ink-2">{f.label}</span>
+                        <span className="relative h-2 overflow-hidden rounded-full bg-sunken">
+                          <motion.span
+                            className="absolute inset-y-0 left-0 rounded-full"
+                            style={{ backgroundColor: i === funnel.length - 1 ? '#2f855a' : SERIES, opacity: 1 - i * 0.12 }}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${Math.max(f.value > 0 ? 1.5 : 0, (f.value / funnelMax) * 100)}%` }}
+                            transition={{ duration: 0.6, ease: EASE, delay: i * 0.05 }}
+                          />
+                        </span>
+                        <span className="num text-right font-medium text-ink">{f.value.toLocaleString('es-AR')}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
               </ChartCard>
 
-              <div className="grid gap-4 lg:grid-cols-2">
+              {/* Evolución */}
+              {monthly ? (
                 <ChartCard
-                  title="¿Qué días te escriben?"
-                  subtitle="Mensajes recibidos en el período"
-                  table={{ head: ['Día', 'Mensajes'], rows: (s.por_dia_semana ?? []).map((v, i) => [DOW_FULL[i], v]) }}
+                  title="Consultas nuevas, mes a mes"
+                  subtitle="Pasá el mouse para ver visitas y cierres de cada mes"
+                  table={{
+                    head: ['Mes', 'Consultas', 'Visitas', 'Cierres'],
+                    rows: months.map((m) => {
+                      const [y, mm] = m.mes.split('-').map(Number);
+                      return [`${MESES[mm - 1]} ${y}`, m.nuevos, m.visitas, m.cierres];
+                    }),
+                  }}
                 >
-                  <ColumnChart data={(s.por_dia_semana ?? []).map((v, i) => ({ label: DOW[i], tooltip: DOW_FULL[i], value: v }))} unit="mensajes" height={140} />
-                </ChartCard>
-                <ChartCard
-                  title="¿A qué hora te escriben?"
-                  subtitle="Mensajes recibidos, hora de Argentina"
-                  table={{ head: ['Hora', 'Mensajes'], rows: (s.por_hora ?? []).map((v, h) => [`${h}:00 a ${h}:59`, v]) }}
-                >
-                  <ColumnChart
-                    data={(s.por_hora ?? []).map((v, h) => ({ label: `${h}`, tooltip: `De ${h}:00 a ${h}:59`, value: v }))}
-                    unit="mensajes"
-                    height={140}
-                    labelEvery={3}
+                  <TimeBars
+                    data={months.map((m) => {
+                      const [y, mm] = m.mes.split('-').map(Number);
+                      return {
+                        label: MESES[mm - 1],
+                        tooltip: `${MESES_FULL[mm - 1]} ${y}`,
+                        value: m.nuevos,
+                        extra: [
+                          { label: 'Visitas', value: m.visitas },
+                          { label: 'Cierres', value: m.cierres },
+                        ],
+                      };
+                    })}
                   />
                 </ChartCard>
-              </div>
-          {/* Registro de actividad */}
-          <section className="rounded-md border border-slate-200 bg-white p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900">Registro de actividad</h3>
-                <p className="text-xs text-slate-500">
-                  {filteredActivity.length.toLocaleString('es-AR')} mensajes del período{activity.length >= 2000 ? ' (los 2.000 más recientes)' : ''}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    value={actQuery}
-                    onChange={(e) => setActQuery(e.target.value)}
-                    placeholder="Filtrar…"
-                    className="w-40 rounded-lg border border-slate-300 py-1 pl-7 pr-2 text-xs outline-none focus:border-slate-500"
-                  />
-                </div>
-                <button
-                  onClick={exportCsv}
-                  disabled={!filteredActivity.length}
-                  className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1 text-xs hover:bg-slate-50 disabled:opacity-50"
+              ) : (
+                <ChartCard
+                  title="Personas que te escribieron, por día"
+                  table={{ head: ['Día', 'Personas', 'Mensajes', 'Nuevas'], rows: perDay.map((d) => [dayLabel(d.dia, false), d.escribieron, d.mensajes, d.nuevos]) }}
                 >
-                  <Download className="h-3.5 w-3.5" /> Exportar CSV
-                </button>
-              </div>
-            </div>
-            <div className="thin-scroll max-h-96 overflow-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-white text-slate-500">
-                  <tr>
-                    <th className="py-1.5 pr-3 font-medium">Fecha</th>
-                    <th className="py-1.5 pr-3 font-medium">Contacto</th>
-                    <th className="py-1.5 pr-3 font-medium">Quién</th>
-                    <th className="py-1.5 pr-3 font-medium">Mensaje</th>
-                    <th className="py-1.5 pr-3 font-medium">Etapa</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {filteredActivity.slice(0, 300).map((a, i) => (
-                    <tr key={`${a.ts}-${i}`}>
-                      <td className="py-1.5 pr-3 whitespace-nowrap text-slate-500">{dateTime(a.ts)}</td>
-                      <td className="py-1.5 pr-3">
-                        <span className="block max-w-[10rem] truncate">{a.display_name}</span>
-                        <span className="text-[10px] text-slate-400">{formatPhone(a.phone)}</span>
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">
-                        {a.direction === 'inbound' ? (
-                          <span className="inline-flex items-center gap-1"><ArrowDownLeft className="h-3 w-3" /> Cliente</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-slate-500"><ArrowUpRight className="h-3 w-3" /> Vos</span>
-                        )}
-                      </td>
-                      <td className="py-1.5 pr-3">
-                        <span className="line-clamp-2 max-w-md">{a.body || <span className="text-slate-400">—</span>}</span>
-                      </td>
-                      <td className="py-1.5 pr-3 whitespace-nowrap">{STAGE_LABEL[a.stage] ?? a.stage}</td>
-                    </tr>
-                  ))}
-                  {!filteredActivity.length && (
-                    <tr>
-                      <td colSpan={5} className="py-6 text-center text-slate-400">
-                        Sin actividad registrada en este período
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-              {filteredActivity.length > 300 && (
-                <p className="mt-2 text-center text-[11px] text-slate-400">Se muestran 300 en pantalla; el CSV incluye todos.</p>
+                  <TimeBars
+                    unit="personas"
+                    every={perDay.length > 14 ? 7 : 1}
+                    data={perDay.map((d) => ({
+                      label: dayLabel(d.dia),
+                      tooltip: dayLabel(d.dia, false),
+                      value: d.escribieron,
+                      extra: [{ label: 'Nuevas', value: d.nuevos }],
+                    }))}
+                  />
+                </ChartCard>
               )}
             </div>
-          </section>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Origen: consultas vs cierres */}
+              <ChartCard
+                title="De dónde vienen las consultas"
+                subtitle="Consultas nuevas y cierres por canal, con su tasa de conversión"
+                table={{ head: ['Origen', 'Consultas', 'Cierres', 'Conversión'], rows: origin.map((o) => [o.label, o.consultas, o.cierres, pct(o.cierres, o.consultas)]) }}
+                aside={
+                  <span className="mr-2 hidden items-center gap-3 text-[11.5px] text-ink-3 sm:flex">
+                    <span className="flex items-center gap-1">
+                      <span className="h-1.5 w-3 rounded-full" style={{ backgroundColor: SERIES }} /> Consultas
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="h-1.5 w-3 rounded-full bg-[#2f855a]" /> Cierres
+                    </span>
+                  </span>
+                }
+              >
+                {origin.length === 0 ? (
+                  <p className="py-6 text-center text-[12.5px] text-ink-4">Sin consultas nuevas en el período.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {origin.map((o, i) => (
+                      <li key={o.key} className="grid grid-cols-[112px_1fr_auto] items-center gap-3 text-[12.5px]">
+                        <span className="truncate text-ink-2">{o.label}</span>
+                        <span className="space-y-1">
+                          {[
+                            { v: o.consultas, c: SERIES },
+                            { v: o.cierres, c: '#2f855a' },
+                          ].map((b, k) => (
+                            <span key={k} className="relative block h-1.5 overflow-hidden rounded-full bg-sunken">
+                              <motion.span
+                                className="absolute inset-y-0 left-0 rounded-full"
+                                style={{ backgroundColor: b.c }}
+                                initial={{ width: 0 }}
+                                animate={{ width: `${Math.max(b.v > 0 ? 2 : 0, (b.v / originMax) * 100)}%` }}
+                                transition={{ duration: 0.6, ease: EASE, delay: i * 0.05 + k * 0.05 }}
+                              />
+                            </span>
+                          ))}
+                        </span>
+                        <span className="num w-[118px] text-right text-ink">
+                          {o.consultas.toLocaleString('es-AR')} <span className="text-ink-4">/</span> {o.cierres.toLocaleString('es-AR')}
+                          <span className="ml-1.5 inline-block w-10 text-ink-3">{pct(o.cierres, o.consultas)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </ChartCard>
+
+              {/* Qué buscan */}
+              <ChartCard
+                title="Qué buscan"
+                subtitle={`Etiquetas sobre ${activeBase.toLocaleString('es-AR')} clientes activos`}
+                table={{ head: ['Etiqueta', 'Activos', '% activos', 'Total'], rows: s.por_etiqueta.map((l) => [l.nombre, l.activos, pct(l.activos, activeBase), l.total]) }}
+              >
+                <ol className="space-y-2.5">
+                  {[...s.por_etiqueta]
+                    .sort((a, b) => b.activos - a.activos)
+                    .slice(0, 8)
+                    .map((l, i, arr) => {
+                      const max = Math.max(1, arr[0]?.activos ?? 1);
+                      const c = labelColor(l.color, l.nombre);
+                      return (
+                        <li key={l.nombre} className="grid grid-cols-[20px_minmax(0,1fr)_96px_auto] items-center gap-2.5 text-[12.5px]">
+                          <span className="num text-right text-[11px] text-ink-4">{i + 1}</span>
+                          <span className="truncate text-ink-2">{l.nombre}</span>
+                          <span className="relative h-1.5 overflow-hidden rounded-full bg-sunken">
+                            <motion.span
+                              className="absolute inset-y-0 left-0 rounded-full"
+                              style={{ backgroundColor: c }}
+                              initial={{ width: 0 }}
+                              animate={{ width: `${(l.activos / max) * 100}%` }}
+                              transition={{ duration: 0.6, ease: EASE, delay: i * 0.04 }}
+                            />
+                          </span>
+                          <span className="num w-[92px] text-right text-ink">
+                            {l.activos.toLocaleString('es-AR')}
+                            <span className="ml-1.5 inline-block w-10 text-ink-3">{pct(l.activos, activeBase)}</span>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  {s.por_etiqueta.length === 0 && <p className="py-6 text-center text-[12.5px] text-ink-4">Sin etiquetas todavía.</p>}
+                </ol>
+              </ChartCard>
             </div>
-          </details>
-        </>
-      )}
-    </div>
+
+            {/* Más detalle */}
+            <section className="overflow-hidden rounded-lg bg-white ring-1 ring-line">
+              <button onClick={() => setDetail((v) => !v)} className="flex h-12 w-full items-center justify-between px-5 text-left transition-colors hover:bg-[#fafbfc]" aria-expanded={detail}>
+                <span>
+                  <span className="text-[13.5px] font-medium text-ink">Más detalle</span>
+                  <span className="ml-2 text-[12px] text-ink-3">Etapas de toda la base · días y horarios · registro de mensajes</span>
+                </span>
+                <ChevronDown className={cn('h-4 w-4 text-ink-3 transition-transform duration-300', detail && 'rotate-180')} />
+              </button>
+              <div className={cn('grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(.22,1,.36,1)]', detail ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+                <div className="overflow-hidden">
+                  {detail && (
+                    <div className="space-y-4 border-t border-line bg-canvas p-4">
+                      <ChartCard
+                        title="Contactos por etapa hoy"
+                        subtitle={`${s.total_contactos.toLocaleString('es-AR')} contactos en total · ${s.sin_nombre.toLocaleString('es-AR')} sin nombre`}
+                        table={{ head: ['Etapa', 'Contactos'], rows: STAGES.map((st) => [STAGE_LABEL[st], s.por_etapa[st] ?? 0]) }}
+                      >
+                        <BarList data={STAGES.map((st) => ({ label: STAGE_LABEL[st], value: s.por_etapa[st] ?? 0, dot: STAGE_COLOR[st], color: STAGE_COLOR[st] }))} />
+                      </ChartCard>
+                      <div className="grid gap-4 lg:grid-cols-2">
+                        <ChartCard title="¿Qué días te escriben?" table={{ head: ['Día', 'Mensajes'], rows: (s.por_dia_semana ?? []).map((v, i) => [DOW_FULL[i], v]) }}>
+                          <TimeBars height={160} unit="mensajes" data={(s.por_dia_semana ?? []).map((v, i) => ({ label: DOW[i], tooltip: DOW_FULL[i], value: v }))} />
+                        </ChartCard>
+                        <ChartCard title="¿A qué hora te escriben?" table={{ head: ['Hora', 'Mensajes'], rows: (s.por_hora ?? []).map((v, h) => [`${String(h).padStart(2, '0')}:00`, v]) }}>
+                          <TimeBars
+                            height={160}
+                            unit="mensajes"
+                            every={3}
+                            data={(s.por_hora ?? []).map((v, h) => ({ label: `${String(h).padStart(2, '0')}`, tooltip: `${String(h).padStart(2, '0')}:00 a ${String(h).padStart(2, '0')}:59`, value: v }))}
+                          />
+                        </ChartCard>
+                      </div>
+
+                      {/* Registro */}
+                      <section className="rounded-lg bg-white ring-1 ring-line">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+                          <div>
+                            <h3 className="tight text-[14px] font-semibold text-ink">Registro de mensajes</h3>
+                            <p className="num mt-0.5 text-[12px] text-ink-3">
+                              {filteredActivity.length.toLocaleString('es-AR')} mensajes{activity.length >= 2000 ? ' (los 2.000 más recientes)' : ''}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="relative">
+                              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-4" />
+                              <input
+                                value={actQuery}
+                                onChange={(e) => setActQuery(e.target.value)}
+                                placeholder="Filtrar…"
+                                className="h-7 w-44 rounded-md bg-white pl-7 pr-2 text-[12.5px] outline-none ring-1 ring-inset ring-line-strong focus:ring-2 focus:ring-brand-400"
+                              />
+                            </div>
+                            <button
+                              onClick={exportCsv}
+                              disabled={!filteredActivity.length}
+                              className="flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] text-ink-2 ring-1 ring-inset ring-line-strong transition-colors hover:bg-sunken disabled:opacity-45"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Exportar CSV
+                            </button>
+                          </div>
+                        </div>
+                        <div className="thin-scroll max-h-96 overflow-auto border-t border-line">
+                          <table className="w-full text-left text-[12.5px]">
+                            <thead className="sticky top-0 bg-white">
+                              <tr className="border-b border-line">
+                                {['Fecha', 'Contacto', 'Quién', 'Mensaje', 'Etapa'].map((h) => (
+                                  <th key={h} className="micro px-3 py-2 first:pl-5">
+                                    {h}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-line text-ink-2">
+                              {filteredActivity.slice(0, 300).map((a, i) => (
+                                <tr key={`${a.ts}-${i}`} className="hover:bg-[#fafbfc]">
+                                  <td className="num whitespace-nowrap px-3 py-2 pl-5 text-ink-3">{dateTime(a.ts)}</td>
+                                  <td className="px-3 py-2">
+                                    <span className="block max-w-[11rem] truncate text-ink">{a.display_name}</span>
+                                    <span className="num font-mono text-[11px] text-ink-4">{formatPhone(a.phone)}</span>
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2">
+                                    {a.direction === 'inbound' ? (
+                                      <span className="inline-flex items-center gap-1">
+                                        <ArrowDownLeft className="h-3 w-3" /> Cliente
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-ink-3">
+                                        <ArrowUpRight className="h-3 w-3" /> Vos
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2">
+                                    <span className="line-clamp-2 max-w-md">{a.body || <span className="text-ink-4">—</span>}</span>
+                                  </td>
+                                  <td className="whitespace-nowrap px-3 py-2">
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: STAGE_COLOR[a.stage] }} />
+                                      {STAGE_LABEL[a.stage] ?? a.stage}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                              {!filteredActivity.length && (
+                                <tr>
+                                  <td colSpan={5} className="py-8 text-center text-ink-4">
+                                    Sin mensajes en este período
+                                  </td>
+                                </tr>
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+    </AppShell>
   );
 }

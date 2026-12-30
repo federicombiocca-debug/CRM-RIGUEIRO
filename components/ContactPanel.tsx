@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { ArrowDownLeft, ArrowUpRight, CalendarClock, Copy, History, Home, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowDownLeft, ArrowUpRight, CalendarClock, Check, Copy, History, Home, Loader2, MessageCircle, Plus, StickyNote, Trash2, X } from 'lucide-react';
 import NextActionBox from './NextActionBox';
+import Select from './ui/Select';
+import { AutoTextarea } from './ui/Input';
 import LabelChip from './LabelChip';
 import { formatPhone } from '@/lib/phone';
 import { dateTime, relativeDay } from '@/lib/format';
@@ -26,6 +29,7 @@ import {
   CHANNELS,
   CHANNEL_LABEL,
   STAGES,
+  STAGE_DOT,
   STAGE_LABEL,
   type Channel,
   type Contact,
@@ -269,50 +273,67 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
   const displayName = contact ? contact.name || contact.push_name || '' : '';
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-slate-900/30" onMouseDown={onClose}>
-      <aside
-        className="thin-scroll flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-xl"
-        onMouseDown={(e) => e.stopPropagation()}
-        aria-label="Ficha del contacto"
-      >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
-          <h2 className="font-semibold">Ficha del contacto</h2>
-          <div className="flex items-center gap-2">
-            {busy && <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
-            <button onClick={onClose} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100" aria-label="Cerrar">
-              <X className="h-5 w-5" />
+    <div className="thin-scroll flex h-full flex-col overflow-y-auto" aria-label="Ficha del contacto">
+        <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between border-b border-line bg-white/90 px-5 backdrop-blur">
+          <h2 className="micro">Ficha del contacto</h2>
+          <div className="flex items-center gap-1">
+            {busy && <Loader2 className="h-3.5 w-3.5 spin text-ink-4" />}
+            <kbd className="hidden rounded bg-sunken px-1.5 font-mono text-[10.5px] text-ink-3 sm:block">esc</kbd>
+            <button onClick={onClose} className="rounded-md p-1 text-ink-3 transition-colors hover:bg-sunken hover:text-ink" aria-label="Cerrar">
+              <X className="h-4 w-4" />
             </button>
           </div>
         </div>
 
         {loading || !contact ? (
-          <div className="flex flex-1 items-center justify-center text-slate-400">
-            {error ? <p className="px-6 text-sm text-red-600">{error}</p> : <Loader2 className="h-6 w-6 animate-spin" />}
-          </div>
+          error ? (
+            <p className="m-5 rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">{error}</p>
+          ) : (
+            <div className="space-y-4 px-5 py-6">
+              <div className="skeleton h-6 w-48" />
+              <div className="skeleton h-4 w-32" />
+              <div className="skeleton h-16 w-full" />
+              <div className="skeleton h-20 w-full" />
+              <div className="skeleton h-8 w-2/3" />
+            </div>
+          )
         ) : (
-          <div className="space-y-6 px-5 py-4">
-            {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <div className="space-y-6 px-5 py-5">
+            {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{error}</p>}
 
             {/* Nombre y teléfono */}
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-slate-500">Nombre</label>
+              <label className="sr-only">Nombre</label>
               <input
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
                 onBlur={saveName}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
                 placeholder={contact.push_name ? `${contact.push_name} (nombre de WhatsApp)` : 'Nombre del cliente'}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+                className="tight -mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 py-1 text-[20px] font-semibold text-ink outline-none ring-inset transition-shadow placeholder:font-normal placeholder:italic placeholder:text-ink-4 hover:ring-1 hover:ring-line-strong focus:ring-2 focus:ring-brand-400"
               />
               <div className="flex items-center justify-between gap-2">
-                <button onClick={copyPhone} className="flex items-center gap-1.5 text-sm text-slate-700 hover:text-slate-900" title="Copiar">
+                <button
+                  onClick={copyPhone}
+                  className="group -ml-1.5 flex h-7 items-center gap-1.5 rounded-md px-1.5 font-mono text-[12.5px] text-ink-2 transition-colors hover:bg-sunken hover:text-ink num"
+                  title="Copiar teléfono"
+                >
                   {formatPhone(contact.phone)}
-                  <Copy className="h-3.5 w-3.5 text-slate-400" />
-                  {copied && <span className="text-xs text-green-700">Copiado</span>}
+                  <AnimatePresence mode="wait" initial={false}>
+                    {copied ? (
+                      <motion.span key="ok" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }}>
+                        <Check className="h-3.5 w-3.5 text-ok" />
+                      </motion.span>
+                    ) : (
+                      <motion.span key="cp" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                        <Copy className="h-3.5 w-3.5 text-ink-4 group-hover:text-ink-3" />
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
                 </button>
                 <button
                   onClick={() => onWrite({ id: contact.id, phone: contact.phone, display_name: displayName || contact.phone })}
-                  className="flex items-center gap-1.5 rounded-lg bg-green-100 px-3 py-1.5 text-sm font-medium text-green-800 ring-1 ring-inset ring-green-200 hover:bg-green-200"
+                  className="flex h-8 items-center gap-1.5 rounded-md bg-brand-900 px-3 text-[13px] font-medium text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)] transition-[background-color,transform] duration-150 hover:bg-brand-800 active:scale-[0.985]"
                 >
                   <MessageCircle className="h-4 w-4" /> Escribir
                 </button>
@@ -321,7 +342,7 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
 
             {/* Próxima acción */}
             <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              <h3 className="micro mb-2 flex items-center gap-1.5">
                 <CalendarClock className="h-3.5 w-3.5" /> Próxima acción
               </h3>
               <NextActionBox
@@ -337,46 +358,41 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
             {/* Etapa y origen */}
             <div className="space-y-3">
               <div>
-                <h3 className="mb-2 text-xs font-medium text-slate-500">Etapa</h3>
-                <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+                <h3 className="micro mb-2">Etapa</h3>
+                <div className="grid grid-cols-3 gap-0.5 rounded-md bg-sunken p-0.5 text-[12.5px] ring-1 ring-inset ring-line">
                   {STAGES.map((st) => (
                     <button
                       key={st}
                       onClick={() => changeStage(st)}
-                      className={`rounded-md px-2 py-1 ${contact.stage === st ? 'bg-white font-medium shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition-all duration-200 ${contact.stage === st ? 'bg-white font-medium text-ink shadow-[0_1px_2px_rgb(15_23_42/0.08),0_0_0_1px_rgb(15_23_42/0.06)]' : 'text-ink-3 hover:text-ink'}`}
                     >
+                      <span className={`h-1.5 w-1.5 rounded-full ${STAGE_DOT[st]}`} />
                       {STAGE_LABEL[st]}
                     </button>
                   ))}
                 </div>
               </div>
-              <label className="block text-xs font-medium text-slate-500">
-                Origen del lead
-                <select
+              <div>
+                <h3 className="micro mb-2">Origen del lead</h3>
+                <Select
                   value={contact.channel}
-                  onChange={(e) => changeChannel(e.target.value as Channel)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-normal text-slate-800"
-                >
-                  {CHANNELS.map((c) => (
-                    <option key={c} value={c}>
-                      {CHANNEL_LABEL[c]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(v) => changeChannel(v as Channel)}
+                  options={CHANNELS.map((c) => ({ value: c, label: CHANNEL_LABEL[c] }))}
+                />
+              </div>
             </div>
 
             {/* Propiedades enviadas */}
             {sends.length > 0 && (
               <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <h3 className="micro mb-2 flex items-center gap-1.5">
                   <Home className="h-3.5 w-3.5" /> Propiedades enviadas ({sends.length})
                 </h3>
-                <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
+                <ul className="divide-y divide-line rounded-md border border-line text-[13px]">
                   {sends.map((sd) => (
                     <li key={sd.property_id} className="flex items-center justify-between gap-2 px-3 py-1.5">
                       <span className="truncate">{sd.title}</span>
-                      <span className="shrink-0 text-xs tabular-nums text-slate-500">{dateTime(sd.sent_at)}</span>
+                      <span className="shrink-0 text-[12px] tabular-nums text-ink-3">{dateTime(sd.sent_at)}</span>
                     </li>
                   ))}
                 </ul>
@@ -385,12 +401,12 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
 
             {/* Etiquetas */}
             <div>
-              <h3 className="mb-2 text-xs font-medium text-slate-500">Etiquetas (tocá para asignar o quitar)</h3>
+              <h3 className="micro mb-2">Etiquetas (tocá para asignar o quitar)</h3>
               <div className="flex flex-wrap gap-1.5">
                 {labels.map((l) => (
                   <LabelChip key={l.id} label={l} active={labelIds.includes(l.id)} onClick={() => toggleLabel(l.id)} />
                 ))}
-                {labels.length === 0 && <p className="text-sm text-slate-400">Todavía no hay etiquetas.</p>}
+                {labels.length === 0 && <p className="text-[13px] text-ink-4">Todavía no hay etiquetas.</p>}
               </div>
               <div className="mt-2 flex gap-2">
                 <input
@@ -398,12 +414,12 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                   onChange={(e) => setNewLabel(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && addNewLabel()}
                   placeholder="Nueva etiqueta (ej. PH)"
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm outline-none focus:border-slate-500"
+                  className="flex-1 rounded-lg ring-1 ring-line-strong px-3 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
                 />
                 <button
                   onClick={addNewLabel}
                   disabled={!newLabel.trim()}
-                  className="flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50 disabled:opacity-50"
+                  className="flex items-center gap-1 rounded-lg ring-1 ring-line-strong px-3 py-1.5 text-[13px] hover:bg-sunken disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" /> Agregar
                 </button>
@@ -412,40 +428,40 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
 
             {/* Notas */}
             <div>
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+              <h3 className="micro mb-2 flex items-center gap-1.5">
                 <StickyNote className="h-3.5 w-3.5" /> Notas
               </h3>
-              <textarea
+              <AutoTextarea
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
                 onKeyDown={onNoteKey}
-                rows={3}
+                minRows={2}
+                maxRows={8}
                 placeholder="Ej: busca 2 ambientes con balcón, zona Güemes, hasta USD 90.000"
-                className="w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
               />
               <div className="mt-1 flex justify-end">
                 <button
                   onClick={saveNote}
                   disabled={!noteDraft.trim()}
-                  className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                  className="rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
                 >
                   Guardar nota
                 </button>
               </div>
               <ul className="mt-3 space-y-2">
                 {notes.map((n) => (
-                  <li key={n.id} className="group rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                  <li key={n.id} className="group rounded-lg bg-sunken px-3 py-2 text-[13px]">
                     <div className="flex items-start justify-between gap-2">
                       <p className="whitespace-pre-wrap">{n.body}</p>
                       <button
                         onClick={() => removeNote(n.id)}
-                        className="shrink-0 rounded p-1 text-slate-400 hover:bg-white hover:text-red-600"
+                        className="shrink-0 rounded p-1 text-ink-4 hover:bg-white hover:text-bad"
                         aria-label="Borrar nota"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-400">{dateTime(n.created_at)}</p>
+                    <p className="mt-1 text-[11px] text-ink-4">{dateTime(n.created_at)}</p>
                   </li>
                 ))}
               </ul>
@@ -453,14 +469,14 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
 
             {/* Conversación */}
             <details className="group">
-              <summary className="mb-2 flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-900">
+              <summary className="micro mb-2 flex cursor-pointer list-none items-center gap-1.5 transition-colors hover:text-ink">
                 <History className="h-3.5 w-3.5" /> Conversación registrada
                 {messages.length > 0 && <span className="tabular-nums">({messages.length}{msgMore ? '+' : ''})</span>}
-                <span className="ml-auto text-slate-400 group-open:hidden">ver</span>
-                <span className="ml-auto hidden text-slate-400 group-open:inline">ocultar</span>
+                <span className="ml-auto text-ink-4 group-open:hidden">ver</span>
+                <span className="ml-auto hidden text-ink-4 group-open:inline">ocultar</span>
               </summary>
               {messages.length === 0 && !msgLoading && (
-                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">
+                <p className="rounded-lg bg-sunken px-3 py-2 text-[12px] text-ink-3">
                   Todavía no hay mensajes registrados con este contacto. Los nuevos aparecen acá solos.
                 </p>
               )}
@@ -469,11 +485,11 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                   const out = m.direction === 'outbound';
                   return (
                     <li key={m.id} className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-                      <div className={`max-w-[85%] rounded-xl px-3 py-1.5 text-sm ${out ? 'bg-green-50 text-slate-800' : 'bg-slate-100 text-slate-800'}`}>
+                      <div className={`max-w-[85%] rounded-lg px-3 py-1.5 text-[13px] ${out ? 'bg-brand-50 text-ink' : 'bg-sunken text-ink'}`}>
                         <p className="whitespace-pre-wrap break-words">
-                          {m.body || (m.media_type ? `[${m.media_type}]` : <span className="italic text-slate-400">(sin texto)</span>)}
+                          {m.body || (m.media_type ? `[${m.media_type}]` : <span className="italic text-ink-4">(sin texto)</span>)}
                         </p>
-                        <p className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400">
+                        <p className="mt-0.5 flex items-center gap-1 text-[10px] text-ink-4">
                           {out ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownLeft className="h-3 w-3" />}
                           {out ? 'Vos' : 'Cliente'} · {dateTime(m.ts)}
                         </p>
@@ -483,41 +499,40 @@ export default function ContactPanel({ contactId, labels, onClose, onChanged, on
                 })}
               </ol>
               {msgLoading && (
-                <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-                  <Loader2 className="h-3 w-3 animate-spin" /> Cargando…
+                <p className="mt-2 flex items-center gap-1.5 text-[12px] text-ink-4">
+                  <Loader2 className="h-3 w-3 spin" /> Cargando…
                 </p>
               )}
               {msgMore && !msgLoading && (
-                <button onClick={loadOlder} className="mt-2 text-xs text-slate-600 underline hover:text-slate-900">
+                <button onClick={loadOlder} className="mt-2 h-7 rounded-md px-2 text-[12px] text-ink-2 transition-colors hover:bg-sunken hover:text-ink">
                   Ver mensajes anteriores
                 </button>
               )}
             </details>
 
             {/* Datos */}
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-slate-200 p-3 text-xs">
-              <dt className="text-slate-500">Último contacto tuyo</dt>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg ring-1 ring-line p-3 text-[12px]">
+              <dt className="text-ink-3">Último contacto tuyo</dt>
               <dd>{contact.last_contacted_at ? `${relativeDay(contact.last_contacted_at)} · ${dateTime(contact.last_contacted_at)}` : '—'}</dd>
-              <dt className="text-slate-500">Último mensaje del cliente</dt>
+              <dt className="text-ink-3">Último mensaje del cliente</dt>
               <dd>{dateTime(contact.last_inbound_at)}</dd>
-              <dt className="text-slate-500">Última interacción</dt>
+              <dt className="text-ink-3">Última interacción</dt>
               <dd>{dateTime(contact.last_interaction_at)}</dd>
-              <dt className="text-slate-500">Cargado</dt>
+              <dt className="text-ink-3">Cargado</dt>
               <dd>{dateTime(contact.created_at)}</dd>
               {contact.push_name && (
                 <>
-                  <dt className="text-slate-500">Nombre en WhatsApp</dt>
+                  <dt className="text-ink-3">Nombre en WhatsApp</dt>
                   <dd>{contact.push_name}</dd>
                 </>
               )}
             </dl>
 
-            <button onClick={removeContact} className="flex items-center gap-1.5 text-sm text-red-600 hover:text-red-700">
+            <button onClick={removeContact} className="flex h-7 items-center gap-1.5 rounded-md px-2 -ml-2 text-[12.5px] text-ink-3 transition-colors hover:bg-bad-soft hover:text-bad">
               <Trash2 className="h-4 w-4" /> Eliminar contacto
             </button>
           </div>
         )}
-      </aside>
     </div>
   );
 }

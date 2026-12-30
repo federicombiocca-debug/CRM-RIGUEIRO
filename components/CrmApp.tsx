@@ -1,8 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, Building2, ChevronDown, FileUp, Home, LogOut, MessageCircle, MessageSquareText, RefreshCw, UserPlus } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { UserPlus } from 'lucide-react';
 import TemplateBar from './TemplateBar';
+import AppShell from './AppShell';
+import Modal from './Modal';
+import Button from './ui/Button';
+import Drawer from './ui/Drawer';
+import Select from './ui/Select';
+import { Tabs } from './ui/Tabs';
+import { BASE } from './ui/motion';
+import { useToast } from './ui/Toast';
+import type { CrmCommand } from '@/lib/commands';
 import Filters from './Filters';
 import ContactList from './ContactList';
 import ContactPanel, { type WriteTarget } from './ContactPanel';
@@ -92,9 +102,9 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const [template, setTemplate] = useState(DEFAULT_TEMPLATE);
   const [toast, setToast] = useState('');
   const [view, setView] = useState<View>('todos');
-  const [menu, setMenu] = useState(false);
   const [showTemplate, setShowTemplate] = useState(false);
   const [counts, setCounts] = useState<FollowCounts | null>(null);
+  const showToast = useToast();
   const viewRef = useRef<View>('todos');
   viewRef.current = view;
 
@@ -133,11 +143,6 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   };
 
   // ---------------- Avisos ----------------
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(''), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   // ---------------- Búsqueda con pausa de 300 ms ----------------
   useEffect(() => {
@@ -346,204 +351,190 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
   const addLabelLocal = (l: Label) =>
     setLabels((prev) => (prev.some((x) => x.id === l.id) ? prev : [...prev, l].sort((a, b) => a.name.localeCompare(b.name))));
 
+  // ---------------- Comandos (⌘K, menú de cuenta, enlaces desde otras pantallas) ----------------
+  useEffect(() => {
+    const apply = (cmd: CrmCommand) => {
+      if (cmd.type === 'open-contact') setSelectedId(cmd.id);
+      else if (cmd.type === 'new-contact') setShowNew(true);
+      else if (cmd.type === 'import') setShowImport(true);
+      else if (cmd.type === 'template') setShowTemplate(true);
+      else if (cmd.type === 'whatsapp') setShowWa(true);
+      else if (cmd.type === 'view' && VIEWS.some((v) => v.id === cmd.view)) setView(cmd.view as View);
+    };
+    // Parámetros de la URL (cuando se llega desde Propiedades o Métricas)
+    const p = new URLSearchParams(window.location.search);
+    const contacto = p.get('contacto');
+    const vista = p.get('vista');
+    const abrir = p.get('abrir');
+    if (contacto) apply({ type: 'open-contact', id: contacto });
+    if (vista) apply({ type: 'view', view: vista });
+    if (abrir === 'new-contact' || abrir === 'import' || abrir === 'template' || abrir === 'whatsapp') apply({ type: abrir });
+    if (contacto || vista || abrir) window.history.replaceState(null, '', '/');
+
+    const onCmd = (e: Event) => apply((e as CustomEvent<CrmCommand>).detail);
+    window.addEventListener('crm:command', onCmd);
+    return () => window.removeEventListener('crm:command', onCmd);
+  }, []);
+
+  // Avisos breves (toast global)
+  useEffect(() => {
+    if (toast) {
+      showToast(toast);
+      setToast('');
+    }
+  }, [toast, showToast]);
+
+  // El panel lateral mantiene el último contacto mientras se cierra (para la animación de salida)
+  const lastOpen = useRef<string | null>(null);
+  if (selectedId) lastOpen.current = selectedId;
+  const panelId = selectedId ?? lastOpen.current;
+
+  const anyFilter = stages.length > 0 || selectedLabelIds.length > 0 || unnamed || queryInput.trim() !== '';
+  const clearFilters = () => {
+    setStages([]);
+    setSelectedLabelIds([]);
+    setUnnamed(false);
+    setQueryInput('');
+  };
+  const animKey = `${view}|${stages.join(',')}|${selectedLabelIds.join(',')}|${unnamed}|${query}`;
+
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
-      {/* Encabezado */}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-lg font-semibold">
-            <Building2 className="h-5 w-5" /> CRM Inmobiliario
-          </h1>
-          <p className="text-xs tabular-nums text-slate-500">{total !== null ? `${total.toLocaleString('es-AR')} contactos` : '…'}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {waState !== 'open' && waState !== null && (
-            <button
-              onClick={() => setShowWa(true)}
-              className="flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-1.5 text-sm text-red-700 hover:bg-red-100"
-              title="Los mensajes nuevos no están entrando al CRM"
-            >
-              <span className="h-2 w-2 rounded-full bg-red-500" /> WhatsApp desconectado
-            </button>
-          )}
-          <button
-            onClick={() => setShowNew(true)}
-            className="flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800"
-          >
-            <UserPlus className="h-4 w-4" /> Nuevo
-          </button>
-          <a
-            href="/estadisticas"
-            className="flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
-          >
-            <BarChart3 className="h-4 w-4" /> Métricas
-          </a>
-          <div className="relative">
-            <button
-              onClick={() => setMenu((m) => !m)}
-              className="flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50"
-              aria-expanded={menu}
-            >
-              Más <ChevronDown className="h-4 w-4" />
-            </button>
-            {menu && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
-                <div className="absolute right-0 z-40 mt-1 w-56 overflow-hidden rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg">
-                  {[
-                    { icon: Home, label: 'Propiedades', href: '/propiedades' },
-                    { icon: FileUp, label: 'Importar contactos', action: () => setShowImport(true) },
-                    { icon: MessageSquareText, label: showTemplate ? 'Ocultar mensaje base' : 'Editar mensaje base', action: () => setShowTemplate((v) => !v) },
-                    {
-                      icon: MessageCircle,
-                      label: waState === 'open' ? 'WhatsApp (conectado)' : 'Conectar WhatsApp',
-                      action: () => setShowWa(true),
-                    },
-                    {
-                      icon: RefreshCw,
-                      label: 'Actualizar',
-                      action: () => {
-                        loadPage(true);
-                        reloadLabels();
-                        loadTotal();
-                        refreshCount();
-                        refreshCounts();
-                      },
-                    },
-                    { icon: LogOut, label: 'Salir', action: onSignOut },
-                  ].map((it) =>
-                    it.href ? (
-                      <a key={it.label} href={it.href} className="flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50">
-                        <it.icon className="h-4 w-4 text-slate-500" /> {it.label}
-                      </a>
-                    ) : (
-                      <button
-                        key={it.label}
-                        onClick={() => {
-                          setMenu(false);
-                          it.action?.();
-                        }}
-                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-slate-700 hover:bg-slate-50"
-                      >
-                        <it.icon className="h-4 w-4 text-slate-500" /> {it.label}
-                      </button>
-                    ),
-                  )}
-                  <p className="border-t border-slate-100 px-3 py-1.5 text-xs text-slate-400">{userEmail}</p>
-                </div>
-              </>
-            )}
+    <AppShell
+      active="contactos"
+      waState={waState}
+      onSync={() => {
+        loadPage(true);
+        reloadLabels();
+        loadTotal();
+        refreshCount();
+        refreshCounts();
+        setToast('Lista actualizada');
+      }}
+      syncLabel="Actualizar lista"
+      primary={
+        <Button variant="secondary" size="sm" onClick={() => setShowNew(true)} icon={<UserPlus className="h-3.5 w-3.5" />} className="bg-white">
+          <span className="hidden sm:inline">Nuevo contacto</span>
+        </Button>
+      }
+    >
+      <div className="pb-10 pt-6">
+        <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={BASE} className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="tight text-[22px] font-semibold text-ink">Contactos</h1>
+            <p className="num mt-0.5 text-[12.5px] text-ink-3">
+              {total !== null ? `${total.toLocaleString('es-AR')} en la base` : '\u00a0'}
+              {view === 'todos' && matchCount !== null && anyFilter && <> · {matchCount.toLocaleString('es-AR')} con estos filtros</>}
+            </p>
           </div>
-        </div>
-      </header>
+        </motion.div>
 
-      {showTemplate && <TemplateBar value={template} onChange={updateTemplate} />}
+        <Filters
+          query={queryInput}
+          onQuery={setQueryInput}
+          stages={stages}
+          onToggleStage={(st) => setStages((prev) => (prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st]))}
+          onClearStages={() => setStages([])}
+          unnamed={unnamed}
+          onUnnamed={setUnnamed}
+          labels={labels}
+          selectedLabelIds={selectedLabelIds}
+          onToggleLabel={toggleLabel}
+          onClearLabels={() => setSelectedLabelIds([])}
+        />
 
-      <Filters
-        query={queryInput}
-        onQuery={setQueryInput}
-        stages={stages}
-        onToggleStage={(st) => setStages((prev) => (prev.includes(st) ? prev.filter((x) => x !== st) : [...prev, st]))}
-        onClearStages={() => setStages([])}
-        unnamed={unnamed}
-        onUnnamed={setUnnamed}
-        labels={labels}
-        selectedLabelIds={selectedLabelIds}
-        onToggleLabel={toggleLabel}
-        onClearLabels={() => setSelectedLabelIds([])}
-      />
+        <Tabs
+          group="views"
+          className="mt-4 border-b border-line"
+          value={view}
+          onChange={setView}
+          items={VIEWS.map((v) => ({
+            id: v.id,
+            label: v.label,
+            count: v.id === 'todos' ? null : counts?.[v.id] ?? null,
+            tone: v.id === 'vencidos' ? 'bad' : v.id === 'hoy' ? 'warn' : 'plain',
+          }))}
+        />
 
-      {error && (
-        <div className="flex items-center justify-between rounded-lg bg-red-50 px-4 py-2 text-sm text-red-700">
-          <span>{error}</span>
-          <button onClick={() => loadPage(true)} className="font-medium underline">
-            Reintentar
-          </button>
-        </div>
-      )}
-
-      {/* Vistas: todos / seguimientos */}
-      <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 text-sm" aria-label="Vistas">
-        {VIEWS.map((v) => {
-          const n = v.id === 'todos' ? null : counts?.[v.id];
-          const active = view === v.id;
-          const alert = v.id === 'vencidos' && (n ?? 0) > 0;
-          return (
-            <button
-              key={v.id}
-              onClick={() => setView(v.id)}
-              className={`-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 ${
-                active ? 'border-slate-900 font-medium text-slate-900' : 'border-transparent text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              {v.label}
-              {n !== null && n !== undefined && (
-                <span
-                  className={`rounded px-1.5 text-xs tabular-nums ${
-                    alert ? 'bg-red-100 text-red-700' : v.id === 'hoy' && n > 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {n.toLocaleString('es-AR')}
-                </span>
-              )}
+        {error && (
+          <div className="mt-3 flex items-center justify-between rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">
+            <span>{error}</span>
+            <button onClick={() => loadPage(true)} className="font-medium hover:underline">
+              Reintentar
             </button>
-          );
-        })}
-      </nav>
+          </div>
+        )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
-        <span>
-          {view === 'todos' && matchCount !== null ? (
-            <>
-              <b className="text-slate-700">{matchCount.toLocaleString('es-AR')}</b> {matchCount === 1 ? 'resultado' : 'resultados'} ·{' '}
-            </>
-          ) : null}
-          {rows.length.toLocaleString('es-AR')} en pantalla
-          {hasMore && rows.length > 0 ? ' (bajá para ver más)' : ''}
-        </span>
-        <label className={`flex items-center gap-1.5 ${view === 'todos' ? '' : 'invisible'}`}>
-          Cargar de a
-          <select
-            value={pageSize}
-            onChange={(e) => setPageSize(Number(e.target.value))}
-            className="rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-xs"
-          >
-            {[50, 100, 250, 1000].map((n) => (
-              <option key={n} value={n}>
-                {n === 1000 ? 'Todos (hasta 1.000)' : n}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mt-3">
+          <ContactList
+            rows={rows}
+            loading={loading}
+            hasMore={hasMore}
+            onLoadMore={() => loadPage(false)}
+            onOpen={setSelectedId}
+            onWrite={handleWrite}
+            selectedId={selectedId}
+            animKey={animKey}
+            onClearFilters={anyFilter ? clearFilters : undefined}
+          />
+        </div>
+
+        {/* Pie de tabla */}
+        {rows.length > 0 && (
+          <div className="sticky bottom-0 z-10 -mx-1 mt-2 flex items-center justify-between gap-3 bg-canvas/90 px-1 py-2 backdrop-blur">
+            <span className="num text-[12px] text-ink-3">
+              {rows.length.toLocaleString('es-AR')}
+              {view === 'todos' && matchCount !== null ? ` de ${matchCount.toLocaleString('es-AR')}` : ''} contactos
+            </span>
+            <div className="flex items-center gap-2">
+              {hasMore && !loading && (
+                <Button size="sm" variant="ghost" onClick={() => loadPage(false)}>
+                  Cargar más
+                </Button>
+              )}
+              {view === 'todos' && (
+                <div className="flex items-center gap-2 text-[12px] text-ink-3">
+                  Cargar de a
+                  <div className="w-[92px]">
+                    <Select
+                      size="sm"
+                      align="end"
+                      value={pageSize}
+                      onChange={(v) => setPageSize(v)}
+                      options={[50, 100, 250, 1000].map((n) => ({ value: n, label: n === 1000 ? '1.000' : String(n) }))}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      <ContactList
-        rows={rows}
-        loading={loading}
-        hasMore={hasMore}
-        onLoadMore={() => loadPage(false)}
-        onOpen={setSelectedId}
-        onWrite={handleWrite}
-        selectedId={selectedId}
-      />
+      <Drawer open={Boolean(selectedId)} onClose={() => setSelectedId(null)}>
+        {panelId && (
+          <ContactPanel
+            key={panelId}
+            contactId={panelId}
+            labels={labels}
+            onClose={() => setSelectedId(null)}
+            onChanged={refreshRow}
+            onDeleted={(id) => {
+              setSelectedId(null);
+              setRows((prev) => prev.filter((r) => r.id !== id));
+              loadTotal();
+              refreshCount();
+              setToast('Contacto eliminado');
+            }}
+            onLabelCreated={addLabelLocal}
+            onWrite={handleWrite}
+          />
+        )}
+      </Drawer>
 
-      {selectedId && (
-        <ContactPanel
-          key={selectedId}
-          contactId={selectedId}
-          labels={labels}
-          onClose={() => setSelectedId(null)}
-          onChanged={refreshRow}
-          onDeleted={(id) => {
-            setRows((prev) => prev.filter((r) => r.id !== id));
-            setSelectedId(null);
-            loadTotal();
-            refreshCount();
-            setToast('Contacto eliminado');
-          }}
-          onLabelCreated={addLabelLocal}
-          onWrite={handleWrite}
-        />
+      {showTemplate && (
+        <Modal title="Mensaje base" description="Es el texto que se arma al tocar Escribir en un contacto." onClose={() => setShowTemplate(false)}>
+          <TemplateBar value={template} onChange={updateTemplate} />
+        </Modal>
       )}
 
       {showNew && (
@@ -589,12 +580,6 @@ export default function CrmApp({ userEmail, onSignOut }: Props) {
           }}
         />
       )}
-
-      {toast && (
-        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
-          {toast}
-        </div>
-      )}
-    </div>
+    </AppShell>
   );
 }

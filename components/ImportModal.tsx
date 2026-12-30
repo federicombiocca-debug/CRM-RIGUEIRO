@@ -119,14 +119,14 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
         title="Importación terminada"
         onClose={onClose}
         footer={
-          <button onClick={onClose} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white">
+          <button onClick={onClose} className="rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white">
             Listo
           </button>
         }
       >
         <div className="flex flex-col items-center gap-3 py-4 text-center">
-          <CheckCircle2 className="h-10 w-10 text-green-600" />
-          <div className="grid w-full max-w-sm grid-cols-2 gap-2 text-sm">
+          <CheckCircle2 className="h-10 w-10 text-ok" />
+          <div className="grid w-full max-w-sm grid-cols-2 gap-2 text-[13px]">
             <Stat n={result.nuevos} label="Nuevos creados" strong />
             <Stat n={result.actualizados} label="Actualizados (nombre o etiquetas)" />
             <Stat n={result.sin_cambios} label="Ya existían sin cambios" />
@@ -135,15 +135,15 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
             <Stat n={result.etiquetados} label="Etiquetas asignadas" />
             <Stat n={summary.valid.filter((v) => v.note).length} label="Con notas del archivo" />
           </div>
-          <p className="text-xs text-slate-500">Ningún nombre, nota, etapa ni etiqueta existente se borró ni se pisó.</p>
+          <p className="text-[12px] text-ink-3">Ningún nombre, nota, etapa ni etiqueta existente se borró ni se pisó.</p>
         </div>
       </Modal>
     );
   }
 
-  const sel = 'mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-slate-500';
+  const sel = 'mt-1 w-full rounded-lg ring-1 ring-line-strong bg-white px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400';
   const colSelect = (key: keyof ColumnChoice, label: string, optional = true) => (
-    <label className="text-xs text-slate-600">
+    <label className="text-[12px] text-ink-2">
       {label}
       <select value={cols[key]} onChange={(e) => setCols({ ...cols, [key]: e.target.value })} className={sel}>
         <option value="">{optional ? '(ninguna)' : '(elegir)'}</option>
@@ -163,15 +163,15 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
       wide
       footer={
         <>
-          <button onClick={onClose} disabled={busy} className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100 disabled:opacity-50">
+          <button onClick={onClose} disabled={busy} className="rounded-lg px-4 py-2 text-[13px] text-ink-2 hover:bg-sunken disabled:opacity-50">
             Cancelar
           </button>
           <button
             onClick={runImport}
             disabled={busy || summary.valid.length === 0}
-            className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            {busy ? <Loader2 className="h-4 w-4 spin" /> : <Upload className="h-4 w-4" />}
             {busy && progress
               ? `Importando ${progress.done.toLocaleString('es-AR')}/${progress.total.toLocaleString('es-AR')}`
               : `Importar ${summary.valid.length.toLocaleString('es-AR')} contactos`}
@@ -180,7 +180,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
       }
     >
       <div className="space-y-4">
-        <div className="flex rounded-lg bg-slate-100 p-1 text-sm">
+        <div className="flex rounded-lg bg-sunken p-1 text-[13px]">
           <TabBtn active={tab === 'file'} onClick={() => setTab('file')}>
             <FileSpreadsheet className="h-4 w-4" /> Archivo Excel o CSV
           </TabBtn>
@@ -198,13 +198,13 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
               }}
               onDragLeave={() => setDragging(false)}
               onDrop={onDrop}
-              className={`flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center text-sm text-slate-600 ${
-                dragging ? 'border-slate-600 bg-slate-50' : 'border-slate-300 hover:border-slate-400'
+              className={`flex cursor-pointer flex-col items-center gap-2 rounded-lg border-2 border-dashed px-4 py-6 text-center text-[13px] text-ink-2 ${
+                dragging ? 'border-stone-600 bg-sunken' : 'border-line-strong hover:border-line-strong'
               }`}
             >
-              {reading ? <Loader2 className="h-6 w-6 animate-spin text-slate-400" /> : <Upload className="h-6 w-6 text-slate-400" />}
+              {reading ? <Loader2 className="h-6 w-6 spin text-ink-4" /> : <Upload className="h-6 w-6 text-ink-4" />}
               {fileName ? <span className="font-medium">{fileName}</span> : <span>Arrastrá el archivo acá o tocá para elegirlo (.xlsx o .csv)</span>}
-              <span className="text-xs text-slate-400">
+              <span className="text-[12px] text-ink-4">
                 Google Contactos: Exportar → «CSV de Google» · Excel o Tokko: exportá a .xlsx o .csv
               </span>
               <input type="file" accept=".csv,.xlsx,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={onFile} className="hidden" />
@@ -222,8 +222,8 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
             )}
           </div>
         ) : (
-          <label className="block text-sm">
-            <span className="text-slate-600">
+          <label className="block text-[13px]">
+            <span className="text-ink-2">
               Una persona por línea: nombre y teléfono en cualquier orden. Podés agregar etiquetas con #, por ejemplo <code>#2Ambientes</code>.
             </span>
             <textarea
@@ -231,13 +231,13 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
               onChange={(e) => setPasteText(e.target.value)}
               rows={7}
               placeholder={'Juan Pérez, 223 555-1234 #2Ambientes\nMaría López 2235556789 #PH #Venta\n+54 9 11 4444-5555 Carlos'}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm outline-none focus:border-slate-500"
+              className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 font-mono text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
             />
           </label>
         )}
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="text-xs text-slate-600">
+          <label className="text-[12px] text-ink-2">
             {cols.channel && tab === 'file' ? 'Origen si la fila no lo indica' : 'Origen de estos contactos'}
             <select value={channel} onChange={(e) => setChannel(e.target.value as Channel)} className={sel}>
               {CHANNELS.map((c) => (
@@ -247,7 +247,7 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
               ))}
             </select>
           </label>
-          <label className="text-xs text-slate-600">
+          <label className="text-[12px] text-ink-2">
             Etiqueta para todos (opcional)
             <select value={labelChoice} onChange={(e) => setLabelChoice(e.target.value)} className={sel}>
               <option value="">Sin etiqueta extra</option>
@@ -260,13 +260,13 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
             </select>
           </label>
           {labelChoice === '__new' && (
-            <label className="text-xs text-slate-600">
+            <label className="text-[12px] text-ink-2">
               Nombre de la etiqueta
               <input
                 value={newLabelName}
                 onChange={(e) => setNewLabelName(e.target.value)}
                 placeholder="Ej: 2 Ambientes"
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-slate-500"
+                className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-2 py-1.5 text-[13px] outline-none focus:ring-2 focus:ring-brand-400"
               />
             </label>
           )}
@@ -274,19 +274,19 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
 
         {parsed.length > 0 && (
           <div className="space-y-2">
-            <div className="flex flex-wrap gap-2 text-xs">
-              <span className="rounded-full bg-green-50 px-2 py-1 text-green-700">{summary.valid.length.toLocaleString('es-AR')} válidos</span>
-              {withLabels > 0 && <span className="rounded-full bg-sky-50 px-2 py-1 text-sky-700">{withLabels.toLocaleString('es-AR')} con etiquetas</span>}
+            <div className="flex flex-wrap gap-2 text-[12px]">
+              <span className="rounded-full bg-ok-soft px-2 py-1 text-ok">{summary.valid.length.toLocaleString('es-AR')} válidos</span>
+              {withLabels > 0 && <span className="rounded-full bg-info-soft px-2 py-1 text-info">{withLabels.toLocaleString('es-AR')} con etiquetas</span>}
               {summary.duplicatesInFile > 0 && (
-                <span className="rounded-full bg-amber-50 px-2 py-1 text-amber-700">{summary.duplicatesInFile} repetidos en la lista</span>
+                <span className="rounded-full bg-warn-soft px-2 py-1 text-warn">{summary.duplicatesInFile} repetidos en la lista</span>
               )}
               {summary.invalid.length > 0 && (
-                <span className="rounded-full bg-red-50 px-2 py-1 text-red-700">{summary.invalid.length} sin teléfono válido</span>
+                <span className="rounded-full bg-bad-soft px-2 py-1 text-bad">{summary.invalid.length} sin teléfono válido</span>
               )}
             </div>
-            <div className="thin-scroll max-h-56 overflow-auto rounded-lg border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-slate-50 text-slate-500">
+            <div className="thin-scroll max-h-56 overflow-auto rounded-lg ring-1 ring-line">
+              <table className="w-full text-left text-[12px]">
+                <thead className="sticky top-0 bg-sunken text-ink-3">
                   <tr>
                     <th className="px-3 py-2 font-medium">Nombre</th>
                     <th className="px-3 py-2 font-medium">Teléfono original</th>
@@ -295,30 +295,30 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
                     <th className="px-3 py-2 font-medium">Origen</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-line">
                   {parsed.slice(0, 100).map((r, i) => (
                     <tr key={i}>
-                      <td className="px-3 py-1.5">{r.name || <span className="text-slate-400">—</span>}</td>
-                      <td className="px-3 py-1.5 text-slate-500">{r.rawPhone || '—'}</td>
-                      <td className={`px-3 py-1.5 ${r.phone ? '' : 'text-red-600'}`}>{r.phone ? formatPhone(r.phone) : 'No válido'}</td>
-                      <td className="px-3 py-1.5 text-slate-500">{r.labels.join(', ') || '—'}</td>
-                      <td className="px-3 py-1.5 text-slate-500">{r.channel ? CHANNEL_LABEL[r.channel] : CHANNEL_LABEL[channel]}</td>
+                      <td className="px-3 py-1.5">{r.name || <span className="text-ink-4">—</span>}</td>
+                      <td className="px-3 py-1.5 text-ink-3">{r.rawPhone || '—'}</td>
+                      <td className={`px-3 py-1.5 ${r.phone ? '' : 'text-bad'}`}>{r.phone ? formatPhone(r.phone) : 'No válido'}</td>
+                      <td className="px-3 py-1.5 text-ink-3">{r.labels.join(', ') || '—'}</td>
+                      <td className="px-3 py-1.5 text-ink-3">{r.channel ? CHANNEL_LABEL[r.channel] : CHANNEL_LABEL[channel]}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
             {parsed.length > 100 && (
-              <p className="text-xs text-slate-400">Mostrando las primeras 100 filas de {parsed.length.toLocaleString('es-AR')}.</p>
+              <p className="text-[12px] text-ink-4">Mostrando las primeras 100 filas de {parsed.length.toLocaleString('es-AR')}.</p>
             )}
-            <p className="text-xs text-slate-500">
+            <p className="text-[12px] text-ink-3">
               No se duplica nada: si el teléfono ya está, solo se completa el nombre (si estaba vacío) y se suman etiquetas. Nunca se pisan notas,
               etapa ni etiquetas existentes.
             </p>
           </div>
         )}
 
-        {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">{error}</p>}
       </div>
     </Modal>
   );
@@ -326,9 +326,9 @@ export default function ImportModal({ labels, onClose, onDone, onLabelCreated }:
 
 function Stat({ n, label, strong }: { n: number; label: string; strong?: boolean }) {
   return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2 text-left">
-      <p className={`text-lg tabular-nums ${strong ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{n.toLocaleString('es-AR')}</p>
-      <p className="text-[11px] leading-tight text-slate-500">{label}</p>
+    <div className="rounded-lg bg-sunken px-3 py-2 text-left">
+      <p className={`text-lg tabular-nums ${strong ? 'font-semibold text-ink' : 'text-ink'}`}>{n.toLocaleString('es-AR')}</p>
+      <p className="text-[11px] leading-tight text-ink-3">{label}</p>
     </div>
   );
 }
@@ -338,7 +338,7 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 ${active ? 'bg-white font-medium shadow-sm' : 'text-slate-600'}`}
+      className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 ${active ? 'bg-white font-medium' : 'text-ink-2'}`}
     >
       {children}
     </button>

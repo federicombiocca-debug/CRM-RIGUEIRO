@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import Modal from './Modal';
+import Select from './ui/Select';
+import { AutoTextarea, fieldClass } from './ui/Input';
 import { saveProperty, type PropertyInput } from '@/lib/data';
 import { defaultPropertyMessage, propertySummary } from '@/lib/format';
 import {
@@ -22,8 +24,8 @@ interface Props {
   onSaved: (p: Property) => void;
 }
 
-const input = 'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-slate-500';
-const lbl = 'block text-xs text-slate-500';
+const input = `${fieldClass} h-8`;
+const lbl = 'block text-[12px] font-medium text-ink-2';
 
 export default function PropertyForm({ initial, onClose, onSaved }: Props) {
   const [title, setTitle] = useState(initial?.title ?? '');
@@ -73,13 +75,13 @@ export default function PropertyForm({ initial, onClose, onSaved }: Props) {
       onClose={onClose}
       footer={
         <>
-          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:text-slate-900">
+          <button onClick={onClose} className="rounded-md px-3 py-1.5 text-[13px] text-ink-2 hover:text-ink">
             Cancelar
           </button>
           <button
             onClick={submit}
             disabled={busy}
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+            className="rounded-md bg-brand-900 px-3 py-1.5 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-40"
           >
             {initial ? 'Guardar' : 'Guardar y ver candidatos'}
           </button>
@@ -87,63 +89,48 @@ export default function PropertyForm({ initial, onClose, onSaved }: Props) {
       }
     >
       <div className="space-y-3">
-        {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {error && <p className="rounded-md bg-bad-soft px-3 py-2 text-[13px] text-bad">{error}</p>}
         <div className="grid grid-cols-2 gap-3">
-          <label className={lbl}>
+          <div className={lbl}>
             Operación
-            <select value={operation} onChange={(e) => setOperation(e.target.value as Operation)} className={`mt-1 ${input}`}>
-              {OPERATIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o === 'venta' ? 'Venta' : OPERATION_LABEL[o]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={lbl}>
+            <div className="mt-1">
+              <Select value={operation} onChange={(v) => setOperation(v)} options={OPERATIONS.map((o) => ({ value: o, label: o === 'venta' ? 'Venta' : OPERATION_LABEL[o] }))} />
+            </div>
+          </div>
+          <div className={lbl}>
             Tipo
-            <select value={type} onChange={(e) => setType(e.target.value as PropType)} className={`mt-1 ${input}`}>
-              {PROP_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {PROP_TYPE_LABEL[t]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={lbl}>
+            <div className="mt-1">
+              <Select value={type} onChange={(v) => setType(v)} options={PROP_TYPES.map((t) => ({ value: t, label: PROP_TYPE_LABEL[t] }))} />
+            </div>
+          </div>
+          <div className={lbl}>
             Ambientes
-            <select value={rooms} onChange={(e) => setRooms(e.target.value)} className={`mt-1 ${input} tabular-nums`}>
-              <option value="">—</option>
-              {[1, 2, 3, 4, 5, 6].map((r) => (
-                <option key={r} value={r}>
-                  {r === 1 ? '1 (monoambiente)' : r === 6 ? '6 o más' : r}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={lbl}>
+            <div className="mt-1">
+              <Select
+                value={rooms}
+                onChange={(v) => setRooms(v)}
+                options={[{ value: '', label: '—' }, ...[1, 2, 3, 4, 5, 6].map((r) => ({ value: String(r), label: r === 1 ? '1 (monoambiente)' : r === 6 ? '6 o más' : String(r) }))]}
+              />
+            </div>
+          </div>
+          <div className={lbl}>
             Zona
-            <select value={zone} onChange={(e) => setZone(e.target.value)} className={`mt-1 ${input}`}>
-              <option value="">—</option>
-              {ZONES.map((z) => (
-                <option key={z} value={z}>
-                  {z}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="mt-1">
+              <Select value={zone} onChange={(v) => setZone(v)} options={[{ value: '', label: '—' }, ...ZONES.map((z) => ({ value: z, label: z }))]} />
+            </div>
+          </div>
           <div className={`${lbl} col-span-2`}>
             Precio
             <div className="mt-1 flex gap-2">
-              <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
-                <option value="USD">USD</option>
-                <option value="ARS">ARS</option>
-              </select>
+              <div className="w-24">
+                <Select value={currency} onChange={(v) => setCurrency(v)} options={[{ value: 'USD' as Currency, label: 'USD' }, { value: 'ARS' as Currency, label: 'ARS' }]} />
+              </div>
               <input
                 inputMode="numeric"
                 value={price}
                 onChange={(e) => setPrice(e.target.value.replace(/\D/g, ''))}
                 placeholder="Ej. 95000"
-                className={`${input} tabular-nums`}
+                className={`${input} num`}
               />
             </div>
           </div>
@@ -159,15 +146,11 @@ export default function PropertyForm({ initial, onClose, onSaved }: Props) {
         </label>
         <label className={lbl}>
           Mensaje para los clientes ({'{nombre}'} se reemplaza solo)
-          <textarea
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            rows={4}
-            placeholder={autoMessage}
-            className={`mt-1 ${input} resize-y`}
-          />
+          <div className="mt-1">
+            <AutoTextarea value={message} onChange={(e) => setMessage(e.target.value)} minRows={3} maxRows={8} placeholder={autoMessage} />
+          </div>
         </label>
-        {!message && <p className="text-xs text-slate-500">Si lo dejás vacío se usa el texto de ejemplo de arriba.</p>}
+        {!message && <p className="text-[12px] text-ink-3">Si lo dejás vacío se usa el texto de ejemplo de arriba.</p>}
       </div>
     </Modal>
   );

@@ -1,228 +1,200 @@
 'use client';
 
+import { AnimatePresence, motion } from 'framer-motion';
+import { BarChart3, Table2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Table2, BarChart3 } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as RTooltip, XAxis, YAxis } from 'recharts';
+import { BASE, EASE } from './ui/motion';
+import { cn } from './ui/cn';
 
-/** Color de serie (único): azul validado para fondo claro */
-const SERIES = '#257de0';
-
-function niceMax(v: number): number {
-  if (v <= 4) return Math.max(1, v);
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  const n = v / p;
-  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 3 ? 3 : n <= 5 ? 5 : 10;
-  return step * p;
-}
+export const SERIES = '#284a64';
+export const SERIES_SOFT = '#c2d1dd';
 
 const fmt = (n: number) => n.toLocaleString('es-AR');
 
-// ------------------------------------------------------------------
-// Tarjeta de cifra
-// ------------------------------------------------------------------
-export function KpiTile({ label, value, hint }: { label: string; value: number | string; hint?: string }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <p className="text-xs font-medium text-slate-500">{label}</p>
-      <p className="mt-1 text-3xl font-semibold tabular-nums text-slate-900">{typeof value === 'number' ? fmt(value) : value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------
-// Contenedor de gráfico con opción "Ver como tabla"
-// ------------------------------------------------------------------
+/** Tarjeta de gráfico con alternancia gráfico ⇄ tabla (crossfade) */
 export function ChartCard({
   title,
   subtitle,
-  children,
   table,
+  children,
+  className,
+  aside,
 }: {
   title: string;
   subtitle?: string;
+  table?: { head: string[]; rows: (string | number)[][] };
   children: ReactNode;
-  table: { head: string[]; rows: (string | number)[][] };
+  className?: string;
+  aside?: ReactNode;
 }) {
   const [asTable, setAsTable] = useState(false);
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+    <section className={cn('rounded-lg bg-white p-5 ring-1 ring-line', className)}>
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="tight text-[14px] font-semibold text-ink">{title}</h3>
+          {subtitle && <p className="mt-0.5 text-[12px] text-ink-3">{subtitle}</p>}
         </div>
-        <button
-          onClick={() => setAsTable((v) => !v)}
-          className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-        >
-          {asTable ? <BarChart3 className="h-3.5 w-3.5" /> : <Table2 className="h-3.5 w-3.5" />}
-          {asTable ? 'Ver gráfico' : 'Ver tabla'}
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {aside}
+          {table && (
+            <button
+              onClick={() => setAsTable((v) => !v)}
+              className="flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-ink-3 transition-colors hover:bg-sunken hover:text-ink"
+            >
+              {asTable ? <BarChart3 className="h-3.5 w-3.5" /> : <Table2 className="h-3.5 w-3.5" />}
+              {asTable ? 'Ver gráfico' : 'Ver tabla'}
+            </button>
+          )}
+        </div>
       </div>
-      {asTable ? (
-        <div className="thin-scroll max-h-72 overflow-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-white text-slate-500">
-              <tr>
-                {table.head.map((h, i) => (
-                  <th key={h} className={`py-1.5 pr-3 font-medium ${i > 0 ? 'text-right' : ''}`}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {table.rows.map((r, i) => (
-                <tr key={i}>
-                  {r.map((c, j) => (
-                    <td key={j} className={`py-1.5 pr-3 ${j > 0 ? 'text-right tabular-nums' : ''}`}>
-                      {typeof c === 'number' ? fmt(c) : c}
-                    </td>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={asTable ? 't' : 'c'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={BASE}>
+          {asTable && table ? (
+            <div className="thin-scroll max-h-80 overflow-auto">
+              <table className="w-full text-left text-[12.5px]">
+                <thead className="sticky top-0 bg-white">
+                  <tr className="border-b border-line">
+                    {table.head.map((h, i) => (
+                      <th key={h} className={cn('micro py-2 pr-3', i > 0 && 'text-right')}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line text-ink-2">
+                  {table.rows.map((r, i) => (
+                    <tr key={i} className="hover:bg-[#fafbfc]">
+                      {r.map((c, j) => (
+                        <td key={j} className={cn('py-1.5 pr-3', j > 0 && 'num text-right')}>
+                          {typeof c === 'number' ? fmt(c) : c}
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        children
-      )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            children
+          )}
+        </motion.div>
+      </AnimatePresence>
     </section>
   );
 }
 
-// ------------------------------------------------------------------
-// Columnas verticales (una serie)
-// ------------------------------------------------------------------
-export function ColumnChart({
-  data,
-  height = 180,
-  unit,
-  labelEvery = 1,
-}: {
-  data: { label: string; tooltip: string; value: number }[];
-  height?: number;
-  unit: string;
-  labelEvery?: number;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const max = niceMax(Math.max(0, ...data.map((d) => d.value)));
-  const ticks = [0, max / 2, max];
-  const allZero = data.every((d) => d.value === 0);
+/** Máximo "lindo" para el eje: apenas por encima del pico real */
+function niceMax(v: number): number {
+  if (v <= 0) return 5;
+  const pow = Math.pow(10, Math.floor(Math.log10(v)));
+  const steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for (const s of steps) if (s * pow >= v * 1.08) return s * pow;
+  return 10 * pow;
+}
 
+export interface BarDatum {
+  label: string;
+  value: number;
+  tooltip?: string;
+  extra?: { label: string; value: number }[];
+}
+
+function DarkTooltip({ active, payload }: { active?: boolean; payload?: { payload: BarDatum }[] }) {
+  if (!active || !payload?.length) return null;
+  const d = payload[0].payload;
   return (
-    <div className="relative select-none">
-      <div className="flex">
-        {/* Eje Y */}
-        <div className="relative mr-2 w-8 shrink-0 text-right text-[10px] tabular-nums text-slate-400" style={{ height }}>
-          {ticks.map((t) => (
-            <span key={t} className="absolute right-0 -translate-y-1/2" style={{ top: height - (t / max) * height }}>
-              {Number.isInteger(t) ? fmt(t) : ''}
-            </span>
-          ))}
-        </div>
-        {/* Área de barras */}
-        <div className="relative flex-1" style={{ height }} onMouseLeave={() => setHover(null)}>
-          {ticks.map((t) => (
-            <div
-              key={t}
-              className={`absolute inset-x-0 border-t ${t === 0 ? 'border-slate-300' : 'border-dashed border-slate-100'}`}
-              style={{ top: height - (t / max) * height }}
-            />
-          ))}
-          <div className="absolute inset-0 flex items-end gap-[2px]">
-            {data.map((d, i) => {
-              const h = max ? (d.value / max) * height : 0;
-              return (
-                <div
-                  key={i}
-                  className="relative flex h-full flex-1 cursor-default items-end"
-                  onMouseEnter={() => setHover(i)}
-                  onTouchStart={() => setHover(i)}
-                >
-                  <div
-                    className="w-full rounded-t-[4px] transition-opacity"
-                    style={{
-                      height: d.value > 0 ? Math.max(2, h) : 0,
-                      backgroundColor: SERIES,
-                      opacity: hover === null || hover === i ? 1 : 0.45,
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          {allZero && (
-            <p className="absolute inset-0 flex items-center justify-center text-xs text-slate-400">Todavía sin datos en este período</p>
-          )}
-          {hover !== null && data[hover] && (
-            <div
-              className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs whitespace-nowrap text-white shadow-lg"
-              style={{
-                left: `${((hover + 0.5) / data.length) * 100}%`,
-                bottom: Math.min(height - 10, (data[hover].value / max) * height + 8),
-              }}
-            >
-              <span className="font-medium">{data[hover].tooltip}</span>
-              <span className="ml-1.5 tabular-nums">
-                {fmt(data[hover].value)} {unit}
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-      {/* Eje X */}
-      <div className="ml-10 mt-1 flex gap-[2px] text-[10px] text-slate-400">
-        {data.map((d, i) => (
-          <span key={i} className="min-w-0 flex-1 overflow-visible text-center whitespace-nowrap">
-            {i % labelEvery === 0 ? d.label : ''}
-          </span>
-        ))}
-      </div>
+    <div className="rounded-md bg-ink px-3 py-2 text-[12px] text-white shadow-[var(--shadow-overlay)]">
+      <p className="mb-1 font-medium">{d.tooltip ?? d.label}</p>
+      <p className="num flex justify-between gap-6 text-white/80">
+        <span>Consultas</span>
+        <span className="text-white">{fmt(d.value)}</span>
+      </p>
+      {d.extra?.map((e) => (
+        <p key={e.label} className="num flex justify-between gap-6 text-white/80">
+          <span>{e.label}</span>
+          <span className="text-white">{fmt(e.value)}</span>
+        </p>
+      ))}
     </div>
   );
 }
 
-// ------------------------------------------------------------------
-// Barras horizontales (una serie), con valor al final
-// ------------------------------------------------------------------
+/** Barras verticales finas (recharts) con hover que atenúa las demás */
+export function TimeBars({ data, height = 220, unit = 'consultas', every }: { data: BarDatum[]; height?: number; unit?: string; every?: number }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const max = niceMax(Math.max(0, ...data.map((d) => d.value)));
+  const empty = data.every((d) => !d.value);
+  return (
+    <div style={{ height }} className="relative -ml-2" onMouseLeave={() => setHover(null)}>
+      {empty && <p className="absolute inset-0 z-10 flex items-center justify-center text-[12.5px] text-ink-4">Sin datos en este período</p>}
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barCategoryGap={data.length > 20 ? '22%' : '38%'} onMouseMove={(s) => setHover(typeof s?.activeTooltipIndex === 'number' ? s.activeTooltipIndex : null)}>
+          <CartesianGrid vertical={false} stroke="rgb(15 23 42 / 0.07)" strokeDasharray="3 3" />
+          <XAxis
+            dataKey="label"
+            tickLine={false}
+            axisLine={{ stroke: 'rgb(15 23 42 / 0.12)' }}
+            tick={{ fontSize: 11, fill: '#94a3b8' }}
+            interval={every ? every - 1 : 'preserveStartEnd'}
+            tickMargin={6}
+          />
+          <YAxis
+            domain={[0, max]}
+            tickCount={4}
+            allowDecimals={false}
+            tickLine={false}
+            axisLine={false}
+            width={36}
+            tick={{ fontSize: 11, fill: '#94a3b8' }}
+            tickFormatter={(v: number) => fmt(v)}
+          />
+          <RTooltip cursor={{ fill: 'rgb(15 23 42 / 0.03)' }} content={<DarkTooltip />} isAnimationActive={false} wrapperStyle={{ outline: 'none' }} />
+          <Bar dataKey="value" name={unit} radius={[4, 4, 0, 0]} maxBarSize={36} animationDuration={600} animationEasing="ease-out">
+            {data.map((_, i) => (
+              <Cell key={i} fill={SERIES} fillOpacity={hover === null || hover === i ? 1 : 0.35} style={{ transition: 'fill-opacity 150ms' }} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Lista con micro-barras horizontales (puntas redondeadas, crecen al montar) */
 export function BarList({
   data,
   unit,
+  color = SERIES,
 }: {
-  data: { label: string; value: number; detail?: string; dot?: string }[];
-  unit: string;
+  data: { label: string; value: number; dot?: string; detail?: string; color?: string }[];
+  unit?: string;
+  color?: string;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...data.map((d) => d.value));
-  if (!data.length) return <p className="py-6 text-center text-xs text-slate-400">Sin datos</p>;
+  if (!data.length) return <p className="py-6 text-center text-[12.5px] text-ink-4">Sin datos</p>;
   return (
-    <ul className="space-y-2" onMouseLeave={() => setHover(null)}>
+    <ul className="space-y-2.5">
       {data.map((d, i) => (
-        <li
-          key={d.label}
-          className="grid grid-cols-[minmax(90px,38%)_1fr_auto] items-center gap-3 text-xs"
-          onMouseEnter={() => setHover(i)}
-          title={d.detail}
-        >
-          <span className="flex min-w-0 items-center gap-1.5 text-slate-700">
-            {d.dot && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: d.dot }} />}
+        <li key={d.label} className="grid grid-cols-[minmax(96px,34%)_1fr_auto] items-center gap-3 text-[12.5px]">
+          <span className="flex min-w-0 items-center gap-1.5 text-ink-2">
+            {d.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: d.dot }} />}
             <span className="truncate">{d.label}</span>
           </span>
-          <span className="relative h-4">
-            <span
-              className="absolute inset-y-0 left-0 rounded-r-[4px] transition-opacity"
-              style={{
-                width: `${(d.value / max) * 100}%`,
-                minWidth: d.value > 0 ? 3 : 0,
-                backgroundColor: SERIES,
-                opacity: hover === null || hover === i ? 1 : 0.45,
-              }}
+          <span className="relative h-1.5 overflow-hidden rounded-full bg-sunken">
+            <motion.span
+              className="absolute inset-y-0 left-0 rounded-full"
+              style={{ backgroundColor: d.color ?? color }}
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.max(d.value > 0 ? 2 : 0, (d.value / max) * 100)}%` }}
+              transition={{ duration: 0.6, ease: EASE, delay: i * 0.04 }}
             />
           </span>
-          <span className="w-24 text-right tabular-nums text-slate-900">
-            {fmt(d.value)} <span className="text-slate-400">{unit}</span>
-            {hover === i && d.detail && <span className="block text-[10px] text-slate-500">{d.detail}</span>}
+          <span className="num min-w-[88px] text-right text-ink">
+            {fmt(d.value)}
+            {unit && <span className="ml-1 text-ink-4">{unit}</span>}
+            {d.detail && <span className="ml-1.5 text-ink-3">{d.detail}</span>}
           </span>
         </li>
       ))}

@@ -9,12 +9,16 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",
+    "cmdk": "1.1.1",
+    "framer-motion": "15.0.4",
+    "geist": "1.10.0",
     "lucide-react": "1.90.0",
     "next": "16.5.1",
     "papaparse": "5.7.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "read-excel-file": "9.3.33"
+    "read-excel-file": "9.3.33",
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",

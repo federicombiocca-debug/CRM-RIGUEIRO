@@ -1,5 +1,6 @@
 'use client';
 
+import Select from './ui/Select';
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import Modal from './Modal';
@@ -60,82 +61,66 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
       onClose={onClose}
       footer={
         <>
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-slate-600 hover:bg-slate-100">
+          <button onClick={onClose} className="rounded-lg px-4 py-2 text-[13px] text-ink-2 hover:bg-sunken">
             Cancelar
           </button>
           <button
             form="new-contact"
             type="submit"
             disabled={busy || !phone}
-            className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+            className="flex items-center gap-2 rounded-md bg-brand-900 px-4 py-2 text-[13px] font-medium text-white hover:bg-brand-800 disabled:opacity-50"
           >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />} Guardar
+            {busy && <Loader2 className="h-4 w-4 spin" />} Guardar
           </button>
         </>
       }
     >
       <form id="new-contact" onSubmit={onSubmit} className="space-y-4">
-        <label className="block text-sm">
-          <span className="text-slate-600">Nombre</span>
+        <label className="block text-[13px]">
+          <span className="text-ink-2">Nombre</span>
           <input
             autoFocus
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Ej: Laura Gómez"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
           />
         </label>
 
-        <label className="block text-sm">
-          <span className="text-slate-600">Teléfono (celular)</span>
+        <label className="block text-[13px]">
+          <span className="text-ink-2">Teléfono (celular)</span>
           <input
             value={phoneRaw}
             onChange={(e) => setPhoneRaw(e.target.value)}
             inputMode="tel"
             placeholder={`Ej: ${DEFAULT_AREA_CODE} 555-1234 o +54 9 11 4444-5555`}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
           />
           {phoneRaw && (
-            <span className={`mt-1 block text-xs ${phone ? 'text-green-700' : 'text-red-600'}`}>
+            <span className={`mt-1 block text-[12px] ${phone ? 'text-ok' : 'text-bad'}`}>
               {phone ? `Se guardará como ${formatPhone(phone)}` : 'Número incompleto o no reconocido'}
             </span>
           )}
         </label>
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <label className="block">
-            <span className="text-slate-600">Etapa</span>
-            <select
-              value={stage}
-              onChange={(e) => setStage(e.target.value as Stage)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 outline-none focus:border-slate-500"
-            >
-              {STAGES.map((s) => (
-                <option key={s} value={s}>
-                  {STAGE_LABEL[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className="text-slate-600">Origen</span>
-            <select
-              value={channel}
-              onChange={(e) => setChannel(e.target.value as Channel)}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 outline-none focus:border-slate-500"
-            >
-              {CHANNELS.map((c) => (
-                <option key={c} value={c}>
-                  {CHANNEL_LABEL[c]}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="grid grid-cols-2 gap-3 text-[13px]">
+          <div className="block">
+            <span className="text-ink-2">Etapa</span>
+            <div className="mt-1">
+              <Select value={stage} onChange={(v) => setStage(v as Stage)} options={STAGES.map((x) => ({ value: x, label: STAGE_LABEL[x] }))} />
+            </div>
+          </div>
+          <div className="block">
+            <span className="text-ink-2">Origen</span>
+            <div className="mt-1">
+              <Select value={channel} onChange={(v) => setChannel(v as Channel)} options={CHANNELS.map((x) => ({ value: x, label: CHANNEL_LABEL[x] }))} />
+            </div>
+          </div>
         </div>
 
         {labels.length > 0 && (
-          <div className="text-sm">
-            <span className="text-slate-600">Etiquetas</span>
+          <div className="text-[13px]">
+            <span className="text-ink-2">Etiquetas</span>
             <div className="mt-1 flex flex-wrap gap-1.5">
               {labels.map((l) => (
                 <LabelChip key={l.id} label={l} active={labelIds.includes(l.id)} onClick={() => toggle(l.id)} />
@@ -144,22 +129,22 @@ export default function NewContactModal({ labels, onClose, onCreated, onOpenExis
           </div>
         )}
 
-        <label className="block text-sm">
-          <span className="text-slate-600">Qué busca (opcional)</span>
+        <label className="block text-[13px]">
+          <span className="text-ink-2">Qué busca (opcional)</span>
           <textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={2}
             placeholder="Ej: PH con patio, hasta USD 120.000"
-            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+            className="mt-1 w-full rounded-lg ring-1 ring-line-strong px-3 py-2 outline-none focus:ring-2 focus:ring-brand-400"
           />
         </label>
 
         {error && (
-          <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <div className="rounded-lg bg-bad-soft px-3 py-2 text-[13px] text-bad">
             {error}{' '}
             {existingId && (
-              <button type="button" onClick={() => onOpenExisting(existingId)} className="font-medium underline">
+              <button type="button" onClick={() => onOpenExisting(existingId)} className="font-medium text-brand-800 hover:text-brand-900">
                 Abrir su ficha
               </button>
             )}
